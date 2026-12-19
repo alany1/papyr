@@ -2,8 +2,21 @@
 // renderer via executeJavaScript and verifies effects on disk, then exits 0/1.
 const fs = require('fs');
 const path = require('path');
+const { app } = require('electron');
 const config = require('./config');
 const sessions = require('./sessions');
+
+// A test window can interrupt typing and hide again before the first renderer check.
+const foreground = [];
+app.on('did-become-active', () => foreground.push('app activated'));
+app.on('browser-window-created', (_event, win) => {
+  const { id } = win;
+  if (win.isVisible() || win.isFocused() || win.isFocusable?.()) {
+    foreground.push(`window ${id} started visible or focusable`);
+  }
+  win.on('show', () => foreground.push(`window ${id} shown`));
+  win.on('focus', () => foreground.push(`window ${id} focused`));
+});
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -115,15 +128,6 @@ async function run(win) {
       `document.querySelectorAll('.pdfViewer .page').length`
     );
     check('pdf.js renders pages', pageCount >= 1, `pages=${pageCount}`);
-
-    // A fully occluded window never composites the PDF viewer frame (see the
-    // screenshot path in main.js): pdf.js stalls mid-re-render after the zoom
-    // below and the text layer stays hidden, breaking the selection tests.
-    // Bring the window frontmost right before the render-sensitive section
-    // (moveTop alone is not enough when the whole app is in the background).
-    win.moveTop();
-    require('electron').app.focus({ steal: true });
-    await sleep(300);
 
     // Ctrl+wheel zoom applies scale immediately (native smooth-zoom path)
     const zoom = await viewerFrame()?.executeJavaScript(`
@@ -454,7 +458,6 @@ async function run(win) {
     check('divider drag resizes panes', noteWidthBefore - noteWidthAfter > 60,
       `${noteWidthBefore} -> ${noteWidthAfter}`);
     await sleep(300);
-    const { app } = require('electron');
     const configOnDisk = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'config.json'), 'utf8'));
     check('layout persisted to config.json', Array.isArray(configOnDisk.ui && configOnDisk.ui.layout && configOnDisk.ui.layout.columns),
       JSON.stringify(configOnDisk.ui && configOnDisk.ui.layout));
@@ -851,10 +854,11 @@ async function run(win) {
     // cleanup is best-effort
   }
 
-  const failed = results.filter((r) => !r.ok);
-  fs.writeFileSync(process.env.PAPYR_E2E, JSON.stringify(results, null, 2));
-  const { app } = require('electron');
-  app.once('quit', () => process.exit(failed.length === 0 ? 0 : 1));
+  app.once('quit', () => {
+    check('tests stay hidden and leave desktop focus alone', foreground.length === 0, foreground.join(', '));
+    fs.writeFileSync(process.env.PAPYR_E2E, JSON.stringify(results, null, 2));
+    process.exit(results.every((r) => r.ok) ? 0 : 1);
+  });
   for (const s of sessions.all()) if (s.win !== win) s.win.close();
   win.close(); // graceful close so localStorage reaches disk
 }

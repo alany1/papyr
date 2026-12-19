@@ -12,6 +12,10 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
+// Load the test observers before startup so they catch even a brief activation.
+const e2e = process.env.PAPYR_E2E ? require('./e2e') : null;
+if (e2e && process.platform === 'darwin') app.dock.hide();
+
 // Test isolation: point profile + library at temp dirs (see scripts/e2e.sh)
 if (process.env.PAPYR_USER_DATA) {
   app.setPath('userData', process.env.PAPYR_USER_DATA);
@@ -98,10 +102,12 @@ function openExternal(url) {
 // document, assistant) over config.workspacePath. Each has its own assistant
 // process, watcher and on-screen state, kept in its session.
 function createWindow(kind, folder) {
-  if (process.platform === 'darwin') {
+  if (!e2e && process.platform === 'darwin') {
     app.dock.setIcon(path.join(__dirname, '..', '..', 'assets', 'icon.png'));
   }
   const win = new BrowserWindow({
+    show: !e2e,
+    focusable: !e2e,
     width: 1600,
     height: 1000,
     title: kind === 'workspace' ? `Papyr — ${path.basename(folder)}` : 'Papyr',
@@ -112,6 +118,8 @@ function createWindow(kind, folder) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // The PDF text layer needs composited frames after zoom, even in hidden tests.
+      offscreen: !!e2e,
       // Keep terminal output and note autosaves flowing when the window is occluded
       backgroundThrottling: false,
     },
@@ -186,15 +194,13 @@ function createWindow(kind, folder) {
   ipc.startWatching(session);
 
   // Automated smoke test: PAPYR_E2E=results.json npm start (drives the library window)
-  if (kind === 'library' && process.env.PAPYR_E2E) {
-    win.webContents.once('did-finish-load', () => {
-      require('./e2e').run(win);
-    });
+  if (kind === 'library' && e2e) {
+    win.webContents.once('did-finish-load', () => e2e.run(win));
   }
 
   // Automated visual check: PAPYR_SCREENSHOT=out.png npm start
   // (PAPYR_SCREENSHOT_KIND=workspace captures the workspace window instead)
-  if (kind === (process.env.PAPYR_SCREENSHOT_KIND || 'library') && process.env.PAPYR_SCREENSHOT) {
+  if (!e2e && kind === (process.env.PAPYR_SCREENSHOT_KIND || 'library') && process.env.PAPYR_SCREENSHOT) {
     win.webContents.once('did-finish-load', () => {
       setTimeout(async () => {
         if (process.env.PAPYR_SCREENSHOT_JS) {
@@ -229,8 +235,10 @@ function createWindow(kind, folder) {
 function focusOrOpen(kind) {
   const s = sessions.byKind(kind);
   if (s) {
-    s.win.show();
-    s.win.focus();
+    if (!e2e) {
+      s.win.show();
+      s.win.focus();
+    }
     return s;
   }
   if (kind === 'library') return createWindow('library', config.get().libraryPath);
