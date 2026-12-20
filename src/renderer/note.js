@@ -45,10 +45,14 @@ const Note = (() => {
     view.innerHTML = front + md.render(text);
   }
 
+  // The button names what it does next: Edit shows the Markdown source,
+  // Read goes back to the rendered note.
   function applyMode() {
     editor.hidden = mode !== 'edit';
     view.hidden = mode !== 'read';
-    modeBtn.textContent = mode === 'read' ? '✎' : '👁';
+    const label = document.createElement('span');
+    label.textContent = mode === 'read' ? 'Edit' : 'Read';
+    modeBtn.replaceChildren(Icons.el(mode === 'read' ? 'pencil' : 'read'), label);
   }
 
   function setMode(next) {
@@ -157,6 +161,7 @@ const Note = (() => {
       placeholder = opts.placeholder;
       editor.placeholder = opts.placeholder;
     }
+    if (opts.bannerText) document.getElementById('note-banner-text').textContent = opts.bannerText;
     editor.addEventListener('input', () => {
       dirty = true;
       scheduleSave();

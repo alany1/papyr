@@ -102,7 +102,7 @@ const Shortcuts = (() => {
       const li = document.createElement('li');
       const label = document.createElement('span');
       label.className = 'sc-label';
-      label.textContent = a.label;
+      label.textContent = a.label[0].toUpperCase() + a.label.slice(1);
       li.appendChild(label);
 
       const note = document.createElement('span');
@@ -117,9 +117,10 @@ const Shortcuts = (() => {
       } else {
         if (a.id in overrides) {
           const reset = document.createElement('button');
-          reset.className = 'sc-reset';
+          reset.className = 'sc-reset icon-btn';
           reset.title = a.combo ? `Reset to ${display(a.combo)}` : 'Reset (unbound by default)';
-          reset.textContent = '↺';
+          reset.setAttribute('aria-label', reset.title);
+          reset.appendChild(Icons.el('restart'));
           reset.addEventListener('click', () => {
             setOverride(a.id, null);
             renderList();
@@ -178,6 +179,8 @@ const Shortcuts = (() => {
   function setOpen(open) {
     if (open) renderList();
     overlay().hidden = !open;
+    document.getElementById('shortcuts-btn').setAttribute('aria-pressed', String(open));
+    if (open) document.getElementById('shortcuts-close').focus();
   }
 
   function initPanel() {
@@ -191,5 +194,5 @@ const Shortcuts = (() => {
     });
   }
 
-  return { init, add, comboFor, displayFor, trigger };
+  return { init, add, comboFor, displayFor, trigger, isOpen: () => !overlay().hidden };
 })();

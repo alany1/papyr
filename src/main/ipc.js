@@ -45,7 +45,7 @@ function pushState(s) {
 }
 
 let registered = false;
-let hooks = { openWorkspace: null, chooseWorkspace: null };
+let hooks = { openWorkspace: null, chooseWorkspace: null, onThemeChanged: null };
 
 function register(h) {
   hooks = { ...hooks, ...h };
@@ -62,7 +62,15 @@ function register(h) {
       assistant: config.get().assistant,
       assistants: config.ASSISTANTS,
       workspacePath: config.get().workspacePath,
+      theme: config.getTheme(),
     };
+  });
+
+  // The theme is shared: a press in either window repaints every window.
+  ipcMain.handle('theme:set', (_e, theme) => {
+    if (!config.setTheme(theme)) return { ok: false, error: 'Unknown theme' };
+    if (hooks.onThemeChanged) hooks.onThemeChanged(theme);
+    return { ok: true, theme };
   });
 
   ipcMain.handle('assistant:set', (e, name) => {
@@ -203,6 +211,22 @@ function register(h) {
     try {
       if (!Array.isArray(paths)) throw new Error('No files');
       return { ok: true, ...(await importer.importFiles(s.folder, paths, collection, confirmDuplicate(s.win))) };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+
+  // The first-launch prompt's button: pick PDFs, then import them like a drop.
+  ipcMain.handle('import:pick', async (e) => {
+    const s = S(e);
+    try {
+      const result = await dialog.showOpenDialog(s.win, {
+        title: 'Add papers',
+        properties: ['openFile', 'multiSelections'],
+        filters: [{ name: 'PDF', extensions: ['pdf'] }],
+      });
+      if (result.canceled || result.filePaths.length === 0) return { ok: true, imported: [], opened: [], errors: [], cancelled: 0 };
+      return { ok: true, ...(await importer.importFiles(s.folder, result.filePaths, '', confirmDuplicate(s.win))) };
     } catch (err) {
       return { ok: false, error: err.message };
     }

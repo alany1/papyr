@@ -12,87 +12,107 @@
 </head>
 <body>
   <header id="titlebar">
-    <button id="sidebar-toggle" title="Toggle paper list (⇧⇥)">☰</button>
-    <img id="logo" src="../../assets/logo.svg" alt="">
-    <span id="app-name">papyr</span>
-    <span id="titlebar-paper"></span>
+    <button id="sidebar-toggle" class="tb-btn" aria-pressed="false" title="Show or hide the Library (⇧⇥)">
+      <i data-icon="sidebar"></i><span id="sidebar-name">Library</span>
+    </button>
+    <span class="tb-line" aria-hidden="true"></span>
+    <div id="titlebar-doc" class="no-crumb no-doc">
+      <span id="titlebar-crumb"></span><span id="titlebar-sep" aria-hidden="true">/</span><span id="titlebar-paper"></span>
+    </div>
+    <div class="tb-spacer"></div>
     <div id="minimized-dock"></div>
-    <button id="shortcuts-btn" title="Keyboard shortcuts">⌘</button>
+    <div id="find-row" role="search" hidden>
+      <i data-icon="search" class="find-glyph"></i>
+      <input id="find-input" class="field" type="text" placeholder="Find in paper" aria-label="Find in paper" spellcheck="false" autocomplete="off">
+      <span id="find-count" aria-live="polite"></span>
+      <button id="find-prev" class="icon-btn" title="Previous match (⇧↩)" aria-label="Previous match"><i data-icon="chevUp"></i></button>
+      <button id="find-next" class="icon-btn" title="Next match (↩)" aria-label="Next match"><i data-icon="chevDown"></i></button>
+      <button id="find-close" class="icon-btn" title="Close (esc)" aria-label="Close find"><i data-icon="close"></i></button>
+    </div>
+    <div id="page-controls" hidden>
+      <button id="page-prev" class="icon-btn" title="Previous page" aria-label="Previous page"><i data-icon="chevLeft"></i></button>
+      <span id="page-label" aria-live="polite"></span>
+      <button id="page-next" class="icon-btn" title="Next page" aria-label="Next page"><i data-icon="chevRight"></i></button>
+      <span class="tb-line" aria-hidden="true"></span>
+    </div>
+    <button id="theme-toggle" class="tb-btn"><i data-icon="moon"></i><span>Dark mode</span></button>
+    <button id="quote-btn" class="tb-btn primary"><i data-icon="quote"></i><span>Quote to Claude</span></button>
+    <button id="shortcuts-btn" class="icon-btn" title="Keyboard shortcuts" aria-label="Keyboard shortcuts"><i data-icon="keyboard"></i></button>
   </header>
 
   <div id="app" class="sidebar-hidden">
-    <aside id="sidebar" class="pane">
-      <header id="sidebar-header">
-        <span id="sidebar-title">library</span>
-        <button id="change-library" title="Change library folder…">⚙</button>
-      </header>
+    <aside id="sidebar" aria-label="Library">
       <div id="search-row">
-        <input id="paper-search" type="text" placeholder="search papers…" spellcheck="false" autocomplete="off">
+        <input id="paper-search" class="field" type="text" placeholder="Search papers" aria-label="Search papers" spellcheck="false" autocomplete="off">
       </div>
       <ul id="paper-list"></ul>
       <div id="sidebar-empty" hidden>
         <p id="sidebar-empty-title">No papers yet.</p>
-        <p id="sidebar-empty-hint">Drag a PDF or an arXiv link here, or drop files into<br><code id="papers-dir-hint"></code></p>
+        <p id="sidebar-empty-hint">Drop a PDF or an arXiv link into this window, or add files to <code id="papers-dir-hint"></code></p>
       </div>
       <div id="new-collection-row">
-        <button id="new-collection">+ new collection</button>
-        <input id="new-collection-input" placeholder="collection name" hidden>
-      </div>
-      <div id="new-entry-row" hidden>
-        <button id="new-today" title="Open today's journal entry (created if missing)">+ today</button>
+        <input id="new-collection-input" class="field" placeholder="Collection name" aria-label="New collection name" hidden>
       </div>
       <footer id="sidebar-footer">
-        <img id="footer-logo" src="../../assets/logo.svg" alt="">
         <span id="footer-path" title=""></span>
+        <button id="change-library" class="icon-btn" title="Change library folder…" aria-label="Change library folder"><i data-icon="folder"></i></button>
+        <button id="new-collection" class="text-btn accent"><i data-icon="plus"></i><span>Collection</span></button>
+        <span id="new-entry-row" hidden>
+          <button id="new-today" class="text-btn accent" title="Open today's journal entry (created if missing)"><i data-icon="plus"></i><span>Today</span></button>
+        </span>
       </footer>
     </aside>
 
-    <div id="sidebar-divider"></div>
+    <div id="sidebar-divider" role="separator" aria-orientation="vertical" aria-label="Library width"></div>
 
     <div id="columns">
-      <section id="pdf-pane" class="pane" data-pane="pdf">
-        <div class="pane-header">
-          <span class="pane-dot dot-pdf"></span>paper
-          <div class="pane-actions">
-            <button id="pdf-dark" title="Toggle dark pages">☾</button>
-            <button class="pane-min" data-pane="pdf" title="Minimize pane">–</button>
-          </div>
-        </div>
+      <section id="pdf-pane" class="pane" data-pane="pdf" aria-label="Paper">
         <div class="pane-body">
           <iframe id="pdf-frame" title="Paper"></iframe>
           <div id="pdf-empty">
             <img src="../../assets/logo.svg" alt="">
-            <p>select a paper</p>
+            <h1 id="pdf-empty-title">Bring in your first paper</h1>
+            <p id="pdf-empty-hint">Drop a PDF or an arXiv link anywhere in this window.</p>
+            <button id="pdf-empty-action" class="tb-btn primary"><i data-icon="import"></i><span>Choose PDF…</span></button>
           </div>
         </div>
       </section>
 
-      <section id="note-pane" class="pane" data-pane="note">
+      <section id="note-pane" class="pane" data-pane="note" aria-label="Note">
         <div class="pane-header">
-          <span class="pane-dot dot-note"></span>note
+          <i data-icon="book" class="pane-glyph"></i><span class="pane-title" id="note-title">Note</span>
           <div class="pane-actions">
-            <button id="note-mode" title="Toggle edit / reading view (⌘E)">✎</button>
-            <button class="pane-min" data-pane="note" title="Minimize pane">–</button>
+            <button id="note-mode" class="text-btn"></button>
+            <button id="note-expand" class="icon-btn" aria-pressed="false" title="Expand the note" aria-label="Expand the note"><i data-icon="expand"></i></button>
+            <button class="pane-min icon-btn" data-pane="note" title="Hide note" aria-label="Hide note"><i data-icon="minus"></i></button>
           </div>
         </div>
         <div class="pane-body">
-          <div id="note-banner" hidden>
-            <span>Note changed on disk</span>
-            <button id="note-reload">Reload</button>
-            <button id="note-keep">Keep mine</button>
+          <div id="note-banner" role="alert" hidden>
+            <span id="note-banner-text">This note changed on disk.</span>
+            <button id="note-reload" class="text-btn">Reload</button>
+            <button id="note-keep" class="text-btn">Keep mine</button>
           </div>
-          <textarea id="note-editor" placeholder="Select a paper to open its note" spellcheck="false" disabled hidden></textarea>
+          <textarea id="note-editor" placeholder="Select a paper to open its note" aria-label="Note source" spellcheck="false" disabled hidden></textarea>
           <div id="note-view"></div>
         </div>
       </section>
 
-      <section id="term-pane" class="pane" data-pane="term">
+      <section id="term-pane" class="pane" data-pane="term" aria-label="Terminal">
         <div class="pane-header">
-          <span class="pane-dot dot-term"></span>assistant
+          <i data-icon="terminal" class="pane-glyph"></i>
+          <button id="assistant-switch" class="text-btn tool-name" aria-expanded="false" title="Switch assistant"><span id="assistant-name">Claude Code</span><i data-icon="chevDown"></i></button>
+          <span id="term-route"></span>
+          <span id="term-status"></span>
           <div class="pane-actions">
-            <button id="assistant-switch" title="Switch assistant (restarts the session)"></button>
-            <button class="pane-min" data-pane="term" title="Minimize pane">–</button>
+            <button id="term-restart" class="text-btn accent" hidden><i data-icon="restart"></i><span>Restart</span></button>
+            <button class="pane-min icon-btn" data-pane="term" title="Hide terminal" aria-label="Hide terminal"><i data-icon="minus"></i></button>
           </div>
+        </div>
+        <div id="assistant-confirm" role="alertdialog" aria-label="Switch assistant" hidden>
+          <span id="assistant-confirm-text"></span>
+          <button id="assistant-confirm-yes" class="text-btn accent">Switch</button>
+          <button id="assistant-confirm-no" class="text-btn">Cancel</button>
         </div>
         <div class="pane-body">
           <div id="term"></div>
@@ -102,18 +122,18 @@
   </div>
 
   <div id="shortcuts-overlay" hidden>
-    <div id="shortcuts-panel">
+    <div id="shortcuts-panel" role="dialog" aria-labelledby="shortcuts-heading">
       <header>
-        <span>keyboard shortcuts</span>
-        <button id="shortcuts-close" title="Close">✕</button>
+        <span id="shortcuts-heading">Keyboard shortcuts</span>
+        <button id="shortcuts-close" class="icon-btn" title="Close" aria-label="Close"><i data-icon="close"></i></button>
       </header>
       <ul id="shortcuts-list"></ul>
-      <p id="shortcuts-hint">click a shortcut to change it — ⌫ unbinds, esc closes</p>
+      <p id="shortcuts-hint">Click a shortcut to change it. ⌫ unbinds, esc closes.</p>
     </div>
   </div>
 
   <div id="drag-overlay" hidden></div>
-  <div id="drop-hint" hidden><p>Drop PDF or link to import ♡</p></div>
+  <div id="drop-hint" hidden><p>Drop to add the PDF to your library</p></div>
   <div id="pane-ghost" hidden></div>
   <div id="drop-indicator" hidden></div>
 
@@ -122,6 +142,8 @@
   <script src="../../node_modules/markdown-it/dist/markdown-it.min.js"></script>
   <script src="../../node_modules/katex/dist/katex.min.js"></script>
   <script src="../../node_modules/markdown-it-texmath/texmath.js"></script>
+  <script src="icons.js"></script>
+  <script src="theme.js"></script>
   <script src="layout.js"></script>
   <script src="sidebar.js"></script>
   <script src="workspace.js"></script>

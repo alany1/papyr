@@ -31,6 +31,11 @@ contextBridge.exposeInMainWorld('papyr', {
   renameCollection: (oldName, newName) => ipcRenderer.invoke('collection:rename', oldName, newName),
   importFiles: (paths, collection) => ipcRenderer.invoke('import:files', paths, collection),
   importUrl: (url, collection) => ipcRenderer.invoke('import:url', url, collection),
+  pickAndImport: () => ipcRenderer.invoke('import:pick'),
+  setTheme: (theme) => ipcRenderer.invoke('theme:set', theme),
+  onThemeChanged: (cb) => ipcRenderer.on('theme:changed', (_e, theme) => cb(theme)),
+  // Application-menu commands for this window (layout presets, pane toggles)
+  onMenuCommand: (cb) => ipcRenderer.on('menu:command', (_e, command) => cb(command)),
   getFilePath: (file) => webUtils.getPathForFile(file),
   paperSelected: (info) => ipcRenderer.send('paper:selected', info),
   term: {

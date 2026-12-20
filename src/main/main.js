@@ -29,6 +29,25 @@ const sessions = require('./sessions');
 
 let quitting = false;
 
+// Window backgrounds behind the renderer, matching the top bar of each theme
+// (styles.css --top), so a resize or a new window never flashes the other one.
+const WINDOW_BG = { light: '#f8faf8', dark: '#1b2220' };
+
+function broadcastTheme(theme) {
+  for (const s of sessions.all()) {
+    if (s.win.isDestroyed()) continue;
+    s.win.setBackgroundColor(WINDOW_BG[theme]);
+    s.win.webContents.send('theme:changed', theme);
+  }
+}
+
+// Menu commands act on the window in front; hidden test windows are never
+// focused, so they fall back to the library window.
+function sendToFront(command) {
+  const win = BrowserWindow.getFocusedWindow() || sessions.byKind('library')?.win;
+  if (win && !win.isDestroyed()) win.webContents.send('menu:command', command);
+}
+
 const MIME = {
   '.pdf': 'application/pdf',
   '.html': 'text/html',
@@ -111,8 +130,9 @@ function createWindow(kind, folder) {
     width: 1600,
     height: 1000,
     title: kind === 'workspace' ? `Papyr — ${path.basename(folder)}` : 'Papyr',
-    backgroundColor: '#211c18',
+    backgroundColor: WINDOW_BG[config.getTheme()],
     titleBarStyle: 'hiddenInset',
+    trafficLightPosition: { x: 20, y: 20 }, // centered in the 52 px top bar
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload.js'),
       contextIsolation: true,
@@ -296,7 +316,19 @@ function buildMenu() {
     { role: 'editMenu' },
     {
       label: 'View',
-      submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'togglefullscreen' }],
+      submenu: [
+        { label: 'Stacked Layout', click: () => sendToFront('layout-stack') },
+        { label: 'Three-Column Layout', click: () => sendToFront('layout-columns') },
+        { type: 'separator' },
+        { label: 'Show or Hide Paper', click: () => sendToFront('toggle-pdf') },
+        { label: 'Show or Hide Note', click: () => sendToFront('toggle-note') },
+        { label: 'Show or Hide Terminal', click: () => sendToFront('toggle-term') },
+        { type: 'separator' },
+        { role: 'reload' },
+        { role: 'toggleDevTools' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
     },
     {
       label: 'Window',
@@ -314,13 +346,12 @@ function buildMenu() {
 }
 
 app.whenReady().then(() => {
-  // Force the Chromium PDF viewer's page surround to light gray: subtle in
-  // light mode, and it inverts to *dark* under the dark-pages filter. Our own
-  // UI uses a fixed palette, so this doesn't affect the app's look.
+  // The app draws both of its themes itself (styles.css), so the system
+  // appearance never decides a color; pin it so it can't leak in either.
   nativeTheme.themeSource = 'light';
   config.init(app.getPath('userData'));
   protocol.handle('papyr', handlePapyrRequest);
-  ipc.register({ openWorkspace, chooseWorkspace: chooseWorkspaceFolder });
+  ipc.register({ openWorkspace, chooseWorkspace: chooseWorkspaceFolder, onThemeChanged: broadcastTheme });
   buildMenu();
   createWindow('library', config.get().libraryPath);
   const cfg = config.get();

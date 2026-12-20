@@ -5,13 +5,19 @@ Claude Code assistant that can see every paper and note.
 
 - **Paper pane** — the selected PDF, rendered by a bundled pdf.js viewer styled to match
   the app: no toolbar, seamless page gaps, themed scrollbars, pinch / Ctrl+scroll zoom,
-  and a dark-pages mode that inverts only the page content.
+  and page controls in the top bar.
 - **Note pane** — the markdown note paired with that paper (`papers/foo.pdf` ↔ `notes/foo.md`).
   Notes are created on first selection and autosaved as you type. Reading mode renders
   markdown + LaTeX (KaTeX, `$…$` and `$$…$$`) Obsidian-style; toggle edit/reading with the
-  corner button, ⌘E, or double-click the rendered view to edit.
+  Edit / Read button in its header, ⌘E, or double-click the rendered view to edit.
 - **Assistant pane** — a real Claude Code session whose working directory is your library,
   so it can read and write across all papers and notes, and use its own web access.
+
+The top bar carries the Library button, the open paper's collection and title, page
+controls, **Dark mode / Light mode**, **Quote**, and the shortcuts button. The one theme
+button switches the paper pages and every panel together, in both windows, and the choice
+is remembered across papers and launches (a dark-pages setting from an earlier version
+becomes the dark theme once).
 
 ## Two kinds of folder
 
@@ -66,20 +72,21 @@ Drop onto a collection header to file it there; anywhere else imports to the lib
 If the paper is **already in the library** — a byte-identical PDF under any name, or the same
 name with different contents (e.g. another version) — Papyr asks first: open the existing
 one, add it anyway as a separate paper, or cancel.
-You can also just drop PDFs into `~/Papyr/papers/` in Finder — they appear in the sidebar immediately (☰ or ⇧⇥ toggles
-the sidebar; it starts hidden). Click a paper to read it; its note opens beside it.
+You can also just drop PDFs into `~/Papyr/papers/` in Finder — they appear in the Library immediately (the Library button or
+⇧⇥ shows and hides it; it starts hidden). With an empty library the paper pane offers
+**Choose PDF…** to import the first one. Click a paper to read it; its note opens beside it.
 The **search box** at the top of the sidebar filters the list as you type (matches paper
 and collection names across every group; ⇧⌘F jumps to it, Enter opens the top match, Esc clears).
-**Collections** are one-level subfolders of `papers/`: create one with "+ New collection"
+**Collections** are one-level subfolders of `papers/`: create one with "+ Collection"
 and drag papers between group headers to move them (notes stay flat in `notes/`, so moving
 a paper never orphans its note). Each header shows its paper count; click a header to
 fold/unfold the group (fold state persists; ⇧⌘T folds or expands them all at once),
 double-click one to rename the collection.
 **Double-click a paper to rename it** — its note renames with it, so the pairing never
-breaks (the assistant is told to rename in pairs too). **Hover a paper and click ✕ to
+breaks (the assistant is told to rename in pairs too). **Hover a paper and click the trash button to
 delete it** — the paper and its note move to the system Trash together (recoverable).
-**Hover and click ☆ to star a paper** (e.g. mark it to-read) — starred papers keep a ★
-in the sidebar and gather in a virtual **Starred** group on top of the list (papers stay
+**Hover and click the star to star a paper** (e.g. mark it to-read) — starred papers keep
+a filled star in the sidebar and gather in a virtual **Starred** group on top of the list (papers stay
 in their real collections; drag a paper onto the Starred header to star it). Stars live
 in `.papyr/stars.json` inside the library, follow renames, and the assistant can
 star/unstar for you ("star this paper"). Ask the assistant about the current paper or to
@@ -91,29 +98,37 @@ into the editor live, and never clobber unsaved typing (you get a Reload / Keep 
   (structure + conventions, loaded automatically at session start) and `.papyr/state.json`,
   which always names the currently open paper — so "summarize this paper" just works.
 - The library location is stored in `~/Library/Application Support/papyr/config.json`
-  (`…/Papyr/config.json` for the packaged app); change it from the ⚙ button in the
-  sidebar (the assistant restarts in the new folder).
-- **Rearrange panes** by dragging their headers: drop on another pane's left/right edge
-  to make a new column, or on its top/bottom half to stack them vertically in one column.
-  Dividers resize columns and stacked panes. ☾ in the paper header inverts PDF pages for
-  comfortable dark reading. The – button minimizes a pane out of the layout; a chip in
-  the title bar brings it back.
-- Layout, sidebar visibility/width, note mode, dark pages, and last-opened paper persist
+  (`…/Papyr/config.json` for the packaged app); change it from the folder button at the
+  bottom of the Library (the assistant restarts in the new folder).
+- **Layouts:** the library starts stacked — the paper on the left, the note over the
+  terminal on the right. **View → Three-Column Layout** puts paper, note and terminal side
+  by side; **View → Stacked Layout** goes back. In a window narrower than 1180 px the
+  columns stack for the moment (the saved layout is kept) and the Library opens over the
+  paper instead of pushing it aside; Esc or choosing a paper closes it.
+- **Rearrange panes** by dragging the note's or terminal's header: drop on another pane's
+  left/right edge to make a new column, or on its top/bottom half to stack them vertically
+  in one column. Dividers resize columns and stacked panes. The – button hides a pane
+  (View → Show or Hide Paper / Note / Terminal does the same for any pane); a "Show …"
+  button in the top bar brings it back where it was. Expand in the note header shows the
+  note alone for a while.
+- Layout, sidebar visibility/width, note mode, theme, and last-opened paper persist
   across launches (stored in config.json, not localStorage — Chromium's DOMStorage only
   flushes every ~5s and loses writes made just before quit).
-- **⌘F** finds a word or phrase in the open paper: matches highlight as you type,
+- **⌘F** opens Find in the top bar for the open paper: matches highlight as you type,
   Enter / Shift+Enter step through them, Esc closes (a selected passage seeds the query).
 - **Hover a citation** (or any in-paper link: figure, section, footnote) to peek at what
   it points to — the reference entry, read from the PDF's text. Clicking pins the card
-  instead of jumping; its "go to" (or ⌘-click on the link) jumps there.
-- **⌘⌥K** quotes the current selection (PDF or note) into the assistant input as
-  `"…" (paper, p.N)` and focuses it — select a passage, hit the shortcut, ask away.
-  With nothing selected it just jumps focus to the assistant.
-- The ⌘ button in the title bar opens the **shortcuts panel**: every keyboard
+  instead of jumping; its "Go to page" (or ⌘-click on the link) jumps there.
+- **Quote** (the top-bar button, the button that appears over a selection on the page,
+  or ⌘⌥K) puts the current selection (PDF or note) into the assistant input as
+  `"…" (paper, p.N)` without sending it, shows the terminal if it was hidden, and focuses
+  it — select a passage, quote, ask away. With nothing selected it just focuses the assistant.
+- The keyboard button in the top bar opens the **shortcuts panel**: every keyboard
   shortcut, click one to rebind it (persisted in config as `ui.shortcuts`).
 - The button in the assistant pane's header switches between the `claude` and `codex`
-  CLIs (the session restarts with the new one; the choice persists).
-- If the assistant exits, press any key in the terminal pane to restart it.
+  CLIs; it asks first, since switching restarts the session (the choice persists).
+- The terminal header shows whether the session is running; if the assistant exits,
+  press Restart or any key in the terminal pane to start it again.
 
 **Importing from the command line** (no app needed): `npm run import -- <arxiv-or-pdf-url> [collection]`
 uses the same importer as drag-and-drop (arXiv title lookup, dedup) and prints the paper's

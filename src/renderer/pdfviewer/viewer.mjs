@@ -125,18 +125,20 @@ window.addEventListener('keydown', (e) => {
 });
 
 // ---- find in paper (⌘F) ----
-// pdf.js's PDFFindController does the matching + highlighting; this is just
-// the bar. Typing searches as you go (the controller debounces), Enter /
-// Shift+Enter step through matches, Esc closes and clears the highlights.
-const findbar = document.getElementById('findbar');
-const findInput = document.getElementById('find-input');
-const findCount = document.getElementById('find-count');
+// pdf.js's PDFFindController does the matching + highlighting here; the field
+// itself sits in the app's top bar. ⌘F in this frame asks the app to open it
+// (seeded with the selection, like the browser), the app sends each query and
+// step back, and match counts are reported to it.
+const findSource = { name: 'papyr-topbar-find' };
+let findQuery = '';
+let findOpen = false;
+const toApp = (msg) => window.parent.postMessage(msg, '*');
 
 function dispatchFind(type, findPrevious = false) {
   eventBus.dispatch('find', {
-    source: findbar,
+    source: findSource,
     type,
-    query: findInput.value,
+    query: findQuery,
     caseSensitive: false,
     entireWord: false,
     highlightAll: true,
@@ -146,52 +148,21 @@ function dispatchFind(type, findPrevious = false) {
 }
 
 function openFind() {
-  findbar.hidden = false;
-  // Like the browser: a current selection seeds the query.
   const sel = (window.getSelection()?.toString() || '').replace(/\s+/g, ' ').trim();
-  if (sel && sel.length <= 200 && document.activeElement !== findInput) {
-    findInput.value = sel;
-    dispatchFind('');
-  }
-  findInput.focus();
-  findInput.select();
+  toApp({ type: 'papyr-find-open', seed: sel && sel.length <= 200 ? sel : '' });
 }
 
 function closeFind() {
-  if (findbar.hidden) return;
-  findbar.hidden = true;
-  findbar.classList.remove('not-found');
-  findCount.textContent = '';
-  eventBus.dispatch('findbarclose', { source: findbar });
+  if (!findOpen) return;
+  findOpen = false;
+  findQuery = '';
+  eventBus.dispatch('findbarclose', { source: findSource });
   container.focus(); // keep arrow / page keys scrolling the paper
 }
 
-findInput.addEventListener('input', () => {
-  if (!findInput.value) {
-    findbar.classList.remove('not-found');
-    findCount.textContent = '';
-  }
-  dispatchFind('');
-});
-findInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    dispatchFind('again', e.shiftKey);
-  } else if (e.key === 'Escape') {
-    e.preventDefault();
-    closeFind();
-  }
-});
-document.getElementById('find-prev').addEventListener('click', () => dispatchFind('again', true));
-document.getElementById('find-next').addEventListener('click', () => dispatchFind('again', false));
-document.getElementById('find-close').addEventListener('click', closeFind);
-
 function showMatches({ current, total }, notFound) {
-  if (!findInput.value) return;
-  findbar.classList.toggle('not-found', !!notFound);
-  if (notFound) findCount.textContent = 'no match';
-  else if (total > 0) findCount.textContent = `${current} of ${total}`;
-  else findCount.textContent = '';
+  if (!findQuery) return;
+  toApp({ type: 'papyr-find-state', current, total, notFound: !!notFound });
 }
 eventBus.on('updatefindmatchescount', ({ matchesCount }) => showMatches(matchesCount, false));
 eventBus.on('updatefindcontrolstate', ({ state, matchesCount }) => {
@@ -199,6 +170,79 @@ eventBus.on('updatefindcontrolstate', ({ state, matchesCount }) => {
   showMatches(matchesCount, state === FindState.NOT_FOUND);
 });
 window.__papyrFind = { open: openFind, close: closeFind }; // diagnostics / tests
+// Escape on the page closes the top bar's find, as it would in the field.
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && findOpen && peek.hidden) toApp({ type: 'papyr-find-escape' });
+});
+
+// ---- the app's top bar: find queries, page steps, quote requests ----
+// The page number and count go up to the top bar whenever they change.
+function reportPage() {
+  if (viewer.pdfDocument) toApp({ type: 'papyr-page', page: viewer.currentPageNumber, pages: viewer.pagesCount });
+}
+eventBus.on('pagesinit', reportPage);
+eventBus.on('pagechanging', reportPage);
+
+function currentQuote() {
+  const sel = window.getSelection();
+  const text = sel ? sel.toString() : '';
+  let page = null;
+  if (sel && sel.anchorNode) {
+    const el = sel.anchorNode.nodeType === Node.ELEMENT_NODE ? sel.anchorNode : sel.anchorNode.parentElement;
+    page = Number(el?.closest('.page')?.dataset.pageNumber) || null;
+  }
+  return { type: 'papyr-quote', text, page };
+}
+
+window.addEventListener('message', (e) => {
+  const d = e.data;
+  if (!d) return;
+  if (d.type === 'papyr-find-query' && typeof d.query === 'string') {
+    findOpen = true;
+    findQuery = d.query;
+    dispatchFind(d.again ? 'again' : '', !!d.findPrevious);
+  } else if (d.type === 'papyr-find-close') {
+    closeFind();
+  } else if (d.type === 'papyr-goto-page' && Number.isInteger(d.delta) && viewer.pdfDocument) {
+    viewer.currentPageNumber = Math.min(viewer.pagesCount, Math.max(1, viewer.currentPageNumber + d.delta));
+  } else if (d.type === 'papyr-quote-request') {
+    hideQuoteChip();
+    toApp(currentQuote());
+  } else if (d.type === 'papyr-quote-label' && typeof d.label === 'string') {
+    quoteChipLabel.textContent = d.label;
+  }
+});
+
+// A selection on the page offers Quote right above it.
+const quoteChip = document.getElementById('quote-chip');
+const quoteChipLabel = document.getElementById('quote-chip-label');
+function hideQuoteChip() {
+  quoteChip.hidden = true;
+}
+function placeQuoteChip() {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.toString().trim() || !sel.rangeCount) return hideQuoteChip();
+  const anchor = sel.anchorNode && (sel.anchorNode.nodeType === Node.ELEMENT_NODE ? sel.anchorNode : sel.anchorNode.parentElement);
+  if (!anchor || !anchor.closest('.textLayer')) return hideQuoteChip();
+  const r = sel.getRangeAt(0).getBoundingClientRect();
+  quoteChip.hidden = false;
+  const w = quoteChip.offsetWidth;
+  const h = quoteChip.offsetHeight;
+  quoteChip.style.left = `${Math.max(8, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 8))}px`;
+  quoteChip.style.top = `${r.top - h - 8 < 8 ? r.bottom + 8 : r.top - h - 8}px`;
+}
+container.addEventListener('mouseup', () => setTimeout(placeQuoteChip, 0));
+container.addEventListener('scroll', hideQuoteChip, { passive: true });
+document.addEventListener('selectionchange', () => {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed) hideQuoteChip();
+});
+quoteChip.addEventListener('mousedown', (e) => e.preventDefault()); // keep the selection
+quoteChip.addEventListener('click', () => {
+  hideQuoteChip();
+  toApp(currentQuote());
+});
+window.__papyrQuoteChip = { place: placeQuoteChip }; // diagnostics / tests
 
 // ---- link peek ----
 // Hovering an in-document link (a citation like [5], a figure / section ref)
