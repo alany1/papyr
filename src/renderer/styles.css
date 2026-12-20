@@ -698,18 +698,24 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
   text-overflow: ellipsis;
   min-width: 0;
 }
+/* The status gives way (ellipsis, full text in its title) so Restart and
+   Hide stay whole in a pane just wider than the narrow cutoff below. */
 #term-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   font-size: 13px;
   font-weight: 400;
   color: var(--mid);
   white-space: nowrap;
   margin-left: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 0 1 auto;
 }
 #term-status.running::before {
   content: "";
+  display: inline-block;
+  vertical-align: 1px;
+  margin-right: 6px;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -728,14 +734,35 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
 }
 #assistant-confirm-text { flex: 1 1 140px; min-width: 0; }
 /* In a short pane these rows scroll rather than push their buttons out of
-   the pane; the editor or terminal below gives up its height first. */
-#assistant-confirm, #note-banner { flex-wrap: wrap; row-gap: 2px; flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+   the pane; the editor or terminal below gives up its height first. 42 px
+   keeps one whole 30 px button row (with the 6 px padding) in view even when
+   the editor's own padding leaves no room: a 110 px pane has 64 px below
+   its header. */
+#assistant-confirm, #note-banner { flex-wrap: wrap; row-gap: 2px; flex: 0 1 auto; min-height: 42px; overflow-y: auto; }
 #note-editor, #note-view { min-height: 0; }
 .pane-header { flex: none; }
 #note-banner-text { flex: 1 1 140px; }
 .tool-name { flex: 0 1 auto; min-width: 0; }
 #assistant-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
+/* Between the narrow cutoff and about 380 px the assistant name and the
+   status need the room: Restart keeps its icon (its name stays in the
+   aria-label and title), the glyph and folder words go, and the status may
+   take two lines of the 46 px header. */
+@container (max-width: 380px) {
+  #term-pane .pane-glyph, #term-route { display: none; }
+  #term-pane .pane-header { padding-left: 8px; padding-right: 6px; gap: 4px; }
+  #term-pane .tool-name { padding-left: 2px; }
+  #term-status {
+    margin-left: 2px;
+    white-space: normal;
+    line-height: 15px;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  #term-restart span { display: none; }
+}
 /* Narrow panes (down to the 150 px minimum): headers drop their glyph and
    the terminal's folder and status words; every control stays whole. */
 @container (max-width: 280px) {

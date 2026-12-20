@@ -302,9 +302,12 @@
   }
 
   // Every new src reloads the viewer, which reports its pages again.
+  // A new document starts with an empty Find field, as the frame's own
+  // search state is gone with it.
   function showPdf(paper) {
     pageInfo = null;
     closeFind();
+    findInput.value = '';
     pdfFrame.src = window.papyr.pdfUrl(paper.relPath);
     pdfFrame.classList.add('visible');
     setTitle(paper.collection || 'Papers', paper.base);
@@ -327,6 +330,7 @@
     selected = null;
     pageInfo = null;
     closeFind();
+    findInput.value = '';
     pdfFrame.removeAttribute('src');
     pdfFrame.classList.remove('visible');
     setTitle('', '');

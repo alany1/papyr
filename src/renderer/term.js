@@ -75,6 +75,7 @@ const TermPane = (() => {
     el.classList.toggle('running', isRunning);
     el.classList.toggle('exited', !isRunning);
     el.textContent = text;
+    el.title = text;
     restartBtn().hidden = isRunning;
   }
 
@@ -237,7 +238,7 @@ const TermPane = (() => {
 
   // Ask for a restart: the session ended, so what was meant for it waits.
   function promptRestart(what) {
-    statusEl().textContent = `${downWord} — restart to ${what}`;
+    statusEl().textContent = statusEl().title = `${downWord} — restart to ${what}`;
     restartBtn().hidden = false;
     restartBtn().focus();
   }
