@@ -151,5 +151,6 @@ app picks the new file up through its watcher.
 - `PAPYR_SCREENSHOT=out.png npm start` — captures the window after load and exits.
 - `npm test` — runs the automated E2E suite against throwaway config + library dirs
   and a stand-in terminal shell (safe while a real Papyr instance is running); exits
-  nonzero on failure. Launching with `PAPYR_E2E` alone is refused.
+  nonzero on failure. A `PAPYR_E2E` launch is refused unless its config, library and
+  workspace folders are under the system temp folder and the stand-in shell is in use.
 - If node-pty complains about `NODE_MODULE_VERSION`, run `npm run rebuild`.
