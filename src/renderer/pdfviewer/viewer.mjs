@@ -93,6 +93,10 @@ let quoteCombo = 'Mod+Alt+K';
 let findCombo = 'Mod+F';
 // Combos the app handles (sidebar / pane toggles): matched here, run there.
 let relayCombos = ['Shift+Tab', 'Tab'];
+// Tab on a link or button in the paper moves focus, like Tab on the app's own
+// controls, instead of toggling a pane.
+const onControl = (el) =>
+  !!(el && el.closest && el.closest('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])'));
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !peek.hidden) {
     e.preventDefault();
@@ -108,7 +112,7 @@ window.addEventListener('keydown', (e) => {
   if (combo === findCombo) {
     e.preventDefault();
     openFind();
-  } else if (relayCombos.includes(combo)) {
+  } else if (relayCombos.includes(combo) && !(/Tab$/.test(combo) && onControl(e.target))) {
     e.preventDefault();
     window.parent.postMessage({ type: 'papyr-shortcut', combo }, '*');
   } else if (combo === quoteCombo) {

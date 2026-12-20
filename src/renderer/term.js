@@ -66,13 +66,15 @@ const TermPane = (() => {
   const restartBtn = () => document.getElementById('term-restart');
   const confirmEl = () => document.getElementById('assistant-confirm');
 
-  // What the header says about the session: running, or how it ended.
-  function setStatus(isRunning, exitCode) {
+  // What the header says about the session: running, or why it is not.
+  let downWord = 'Exited';
+  function setStatus(isRunning, text, word = 'Exited') {
     running = isRunning;
+    downWord = word;
     const el = statusEl();
     el.classList.toggle('running', isRunning);
     el.classList.toggle('exited', !isRunning);
-    el.textContent = isRunning ? 'Running' : `Exited (code ${exitCode})`;
+    el.textContent = text;
     restartBtn().hidden = isRunning;
   }
 
@@ -84,16 +86,27 @@ const TermPane = (() => {
     window.papyr.term.resize({ cols: term.cols, rows: term.rows });
   }
 
+  // A launch that fails leaves the session down with Restart offered, so
+  // nothing (a quote included) is sent to a session that is not there.
   async function start() {
+    running = false;
     fitAddon.fit();
-    await window.papyr.term.start({ cols: term.cols, rows: term.rows });
-    setStatus(true);
+    try {
+      await window.papyr.term.start({ cols: term.cols, rows: term.rows });
+    } catch (err) {
+      const why = String((err && err.message) || err).replace(/^Error invoking remote method '[^']+': /, '');
+      term.write(`\r\n\x1b[2m[${nameOf(assistant)} could not start: ${why} — press Restart to try again]\x1b[0m\r\n`);
+      setStatus(false, 'Could not start', 'Not started');
+      return;
+    }
+    setStatus(true, 'Running');
   }
 
   // Kill any running session and start a fresh one (after a library change,
   // an assistant switch, or the Restart button).
   async function restart() {
     restartArmed = false;
+    running = false;
     await window.papyr.term.kill?.();
     term.reset();
     await start();
@@ -200,7 +213,7 @@ const TermPane = (() => {
     window.papyr.term.onExit(({ exitCode }) => {
       term.write(`\r\n\x1b[2m[${nameOf(assistant)} exited (code ${exitCode}) — press any key or Restart to start it again]\x1b[0m\r\n`);
       restartArmed = true;
-      setStatus(false, exitCode);
+      setStatus(false, `Exited (code ${exitCode})`);
     });
 
     new ResizeObserver(() => fit()).observe(document.getElementById('term-pane'));
@@ -224,7 +237,7 @@ const TermPane = (() => {
 
   // Ask for a restart: the session ended, so what was meant for it waits.
   function promptRestart(what) {
-    statusEl().textContent = `Exited — restart to ${what}`;
+    statusEl().textContent = `${downWord} — restart to ${what}`;
     restartBtn().hidden = false;
     restartBtn().focus();
   }

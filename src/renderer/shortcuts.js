@@ -60,8 +60,10 @@ const Shortcuts = (() => {
     actions.push({ id, label, combo, handler, fixed: !!opts.fixed });
   }
 
-  const CONTROLS = 'button, a[href], input, select, summary, [role="button"], [role="separator"], [role="option"]';
-  const onControl = (el) => !!(el && el.closest && el.closest(CONTROLS));
+  const CONTROLS =
+    'button, a[href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"]), [role="button"], [role="separator"], [role="option"]';
+  // The terminal takes Tab itself (completion), so it is not a control here.
+  const onControl = (el) => !!(el && el.closest && el.closest(CONTROLS) && !el.closest('.xterm'));
 
   function init(saved, changed) {
     overrides = saved && typeof saved === 'object' ? { ...saved } : {};

@@ -292,9 +292,30 @@ const Layout = (() => {
     });
   }
 
-  // Moving a column's right edge resizes that column; the columns to its right
-  // share the difference in proportion to their sizes, so two equal columns
-  // beside the paper stay equal.
+  // Splits `total` among `weights` in proportion, but never below `min`: a
+  // column that would fall under it is held at it and the rest share what is
+  // left. Callers make sure total >= min * weights.length.
+  function shareOut(total, weights, min) {
+    const out = weights.map(() => 0);
+    let free = weights.map((_, i) => i);
+    let rem = total;
+    for (;;) {
+      const sum = free.reduce((a, i) => a + weights[i], 0);
+      const low = free.filter((i) => (weights[i] / sum) * rem < min);
+      if (low.length === 0) break;
+      for (const i of low) out[i] = min;
+      rem -= min * low.length;
+      free = free.filter((i) => !low.includes(i));
+    }
+    const sum = free.reduce((a, i) => a + weights[i], 0);
+    for (const i of free) out[i] = (weights[i] / sum) * rem;
+    return out;
+  }
+
+  // Moving a column's right edge resizes that column. When it is the paper's
+  // edge, the columns to its right split what remains evenly; otherwise they
+  // share the difference in proportion to their sizes. A custom split comes
+  // from the divider between those columns, and a saved one is kept on launch.
   function makeVDivider(leftIndex) {
     const div = document.createElement('div');
     div.className = 'vdivider';
@@ -308,18 +329,19 @@ const Layout = (() => {
       const usableW = columnsEl.clientWidth - GAP * (cols.length - 1);
       const unitsPerPx = colUnits / usableW;
       const right = cols.slice(leftIndex + 1);
-      const rightTotal = right.reduce((a, c) => a + c.size, 0);
       const minUnits = MIN_COL_PX * unitsPerPx;
-      const smallest = Math.min(...right.map((c) => c.size));
+      const total = cols[leftIndex].size + right.reduce((a, c) => a + c.size, 0);
+      // Too narrow for every column to keep its minimum: leave the split alone
+      // rather than save a size at or below zero.
+      if (total < minUnits * (right.length + 1)) { d = null; return; }
       d = {
         left: cols[leftIndex],
-        right: right.map((c) => ({ col: c, share: c.size / rightTotal })),
+        right,
+        weights: cols[leftIndex].panes.some((p) => p.id === 'pdf') ? right.map(() => 1) : right.map((c) => c.size),
         origLeft: cols[leftIndex].size,
         unitsPerPx,
-        total: cols[leftIndex].size + rightTotal,
-        minLeft: minUnits,
-        // the smallest column on the right reaches the minimum first
-        minRight: (minUnits * rightTotal) / smallest,
+        total,
+        minUnits,
       };
     };
     const setSize = (col, size) => {
@@ -327,9 +349,11 @@ const Layout = (() => {
       if (col.src) col.src.size = size;
     };
     trackDrag(div, begin, (dx) => {
-      const leftSize = Math.min(d.total - d.minRight, Math.max(d.minLeft, d.origLeft + dx * d.unitsPerPx));
+      if (!d) return;
+      const leftMax = d.total - d.minUnits * d.right.length;
+      const leftSize = Math.min(leftMax, Math.max(d.minUnits, d.origLeft + dx * d.unitsPerPx));
       setSize(d.left, leftSize);
-      for (const r of d.right) setSize(r.col, (d.total - leftSize) * r.share);
+      shareOut(d.total - leftSize, d.weights, d.minUnits).forEach((size, i) => setSize(d.right[i], size));
       layoutRects();
     }, 'x');
     return div;
@@ -354,8 +378,10 @@ const Layout = (() => {
         total: col.panes[topIndex].size + col.panes[topIndex + 1].size,
         minUnits: MIN_PANE_PX * (paneUnits / usableH),
       };
+      if (d.total < d.minUnits * 2) d = null;
     };
     trackDrag(div, begin, (dy) => {
+      if (!d) return;
       const topSize = Math.min(d.total - d.minUnits, Math.max(d.minUnits, d.origTop + dy * d.unitsPerPx));
       d.top.size = topSize;
       d.bottom.size = d.total - topSize;
@@ -592,6 +618,7 @@ const Layout = (() => {
     setSuppressed,
     applyPreset,
     isolatedPane: () => isolated,
+    isShown: (id) => !isMinimized(id) && !suppressed.includes(id) && (!isolated || isolated === id),
     isCompact: () => compact,
     isTemporary: () => temporary,
     columnCount: () => view.columns.length,

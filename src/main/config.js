@@ -128,7 +128,14 @@ function migrateTheme() {
   }
   if (hadKey) {
     for (const u of uis) delete u.pdfDark;
-    save();
+    // The migrated theme already holds in memory; if the file cannot be
+    // written now, the next successful save carries the cleanup, and startup
+    // goes on as it did before the theme existed.
+    try {
+      save();
+    } catch (err) {
+      console.error('Could not save the migrated theme:', err.message);
+    }
   }
 }
 

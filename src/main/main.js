@@ -14,6 +14,12 @@ protocol.registerSchemesAsPrivileged([
 
 // Load the test observers before startup so they catch even a brief activation.
 const e2e = process.env.PAPYR_E2E ? require('./e2e') : null;
+// The suite rewrites its config, library and terminal; only scripts/e2e.sh
+// (npm test) gives it throwaway ones and a stand-in shell.
+if (e2e && !(process.env.PAPYR_USER_DATA && process.env.PAPYR_LIBRARY && process.env.PAPYR_E2E_PTY_LOG)) {
+  console.error('Run the end-to-end suite with npm test, which isolates its config, library and shell.');
+  process.exit(2);
+}
 if (e2e && process.platform === 'darwin') app.dock.hide();
 
 // Test isolation: point profile + library at temp dirs (see scripts/e2e.sh)
@@ -213,7 +219,7 @@ function createWindow(kind, folder) {
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   ipc.startWatching(session);
 
-  // Automated smoke test: PAPYR_E2E=results.json npm start (drives the library window)
+  // Automated smoke test: npm test (scripts/e2e.sh) drives the library window
   if (kind === 'library' && e2e) {
     win.webContents.once('did-finish-load', () => e2e.run(win));
   }

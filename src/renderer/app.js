@@ -186,6 +186,7 @@
     title: document.getElementById('pdf-empty-title'),
     hint: document.getElementById('pdf-empty-hint'),
     action: document.getElementById('pdf-empty-action'),
+    error: document.getElementById('pdf-empty-error'),
   };
   let pdfEmptyAction = null;
 
@@ -219,7 +220,7 @@
   let pageInfo = null;
 
   function updatePageControls() {
-    pageControls.hidden = !selected || !pageInfo || !findRow.hidden || Layout.isolatedPane() === 'note';
+    pageControls.hidden = !selected || !pageInfo || !findRow.hidden || !Layout.isShown('pdf');
     if (!pageInfo) return;
     pageLabel.textContent = `${pageInfo.page} / ${pageInfo.pages}`;
     pagePrev.disabled = pageInfo.page <= 1;
@@ -232,8 +233,10 @@
     pdfFrame.contentWindow?.postMessage({ type: 'papyr-find-query', query: findInput.value, again: type === 'again', findPrevious }, '*');
   }
 
+  // Find searches the paper, so asking for it brings the paper back on screen.
   function openFind(seed) {
     if (!selected) return;
+    Layout.reveal('pdf');
     findRow.hidden = false;
     updatePageControls();
     if (seed && document.activeElement !== findInput) {
@@ -267,7 +270,10 @@
       closeFind();
       return true;
     };
-    Layout.onModeChange(updatePageControls);
+    Layout.onModeChange(() => {
+      if (!Layout.isShown('pdf')) closeFind();
+      updatePageControls();
+    });
     findInput.addEventListener('input', () => {
       if (!findInput.value) {
         findRow.classList.remove('not-found');
@@ -396,14 +402,23 @@
     afterImport(await window.papyr.importUrl(url, collection));
   }
 
+  // Import errors also go on the empty paper's prompt: a first import starts
+  // there with the Library (and its footer) out of sight.
+  function showImportError(message) {
+    if (message) Sidebar.flashFooter(message);
+    pdfEmpty.error.textContent = message || '';
+    pdfEmpty.error.hidden = !message;
+  }
+
   async function afterImport(result) {
     if (!result.ok) {
-      Sidebar.flashFooter(result.error);
+      showImportError(result.error);
       return;
     }
     const imported = result.imported || [];
     const opened = result.opened || []; // duplicates the user chose to open instead
-    if (result.errors && result.errors.length > 0) Sidebar.flashFooter(result.errors.join('; '));
+    showImportError('');
+    if (result.errors && result.errors.length > 0) showImportError(result.errors.join('; '));
     else if (imported.length > 0) Sidebar.flashFooter(`Imported ${imported.length} paper${imported.length > 1 ? 's' : ''}`);
     else if (opened.length > 0) Sidebar.flashFooter('Already in the library — opened the existing paper');
     else if (result.cancelled) Sidebar.flashFooter('Import cancelled');
