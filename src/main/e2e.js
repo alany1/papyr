@@ -756,8 +756,24 @@ async function run(win) {
       return getSelection().toString();
     })()`);
     const quotedBase = path.basename(await js(`document.querySelector('#paper-list li.selected').title`), '.pdf');
+    // Hiding the terminal resizes the paper, which re-fits its pages and
+    // drops a selection made meanwhile: select once the pages hold still.
+    const paperSettled = async () => {
+      let last = '';
+      for (let i = 0; i < 40; i++) {
+        const frameBox = await js(`(() => { const f = document.getElementById('pdf-frame'); return [f.clientWidth, f.clientHeight]; })()`);
+        const now = await viewerFrame()?.executeJavaScript(`JSON.stringify([innerWidth, innerHeight, getComputedStyle(document.querySelector('.page')).width,
+          document.querySelectorAll('.page .loadingIcon').length, document.querySelectorAll('.textLayer span').length])`);
+        const [w, h, , loading, spans] = JSON.parse(now || '[]');
+        if (now === last && w === frameBox[0] && h === frameBox[1] && loading === 0 && spans > 0) return true;
+        last = now;
+        await sleep(150);
+      }
+      return false;
+    };
     win.webContents.send('menu:command', 'toggle-term');
     await waitFor(`document.getElementById('term-pane').classList.contains('minimized')`, 2000);
+    await paperSettled();
     await selectHello();
     const beforeQuote = ptyBytes();
     await js(`document.getElementById('quote-btn').click()`);
