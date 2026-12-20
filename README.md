@@ -108,18 +108,20 @@ into the editor live, and never clobber unsaved typing (you get a Reload / Keep 
 - **Rearrange panes** by dragging the note's or terminal's header, or the paper by the
   grip in its top-left corner: drop on another pane's left/right edge to make a new
   column, or on its top/bottom half to stack them vertically in one column. Dividers
-  resize columns and stacked panes; dragging the paper's edge in three columns shares the
-  change between the two columns beside it. The – button hides a pane (View → Show or
+  resize columns and stacked panes; dragging the paper's edge in three columns splits the
+  rest evenly between note and terminal (the divider between those two sets a custom split). The – button hides a pane (View → Show or
   Hide Paper / Note / Terminal does the same for any pane); a "Show …" button in the top
   bar brings it back to the same place and size. Expand in the note header shows the note
   alone for a while.
-- **Keyboard:** Tab and Shift+Tab move between controls as usual whenever a button, field
-  or divider has focus; elsewhere they show or hide the terminal and the Library. A
+- **Keyboard:** Tab and Shift+Tab move between controls as usual whenever a button, field,
+  list row, the note editor, a link in the paper or a divider has focus; elsewhere they show
+  or hide the terminal and the Library. A
   focused divider moves with the arrow keys (the new size is saved).
 - Layout, sidebar visibility/width, note mode, theme, and last-opened paper persist
   across launches (stored in config.json, not localStorage — Chromium's DOMStorage only
   flushes every ~5s and loses writes made just before quit).
-- **⌘F** opens Find in the top bar for the open paper: matches highlight as you type,
+- **⌘F** opens Find in the top bar for the open paper (bringing the paper back if it was
+  hidden): matches highlight as you type,
   Enter / Shift+Enter step through them, Esc closes (a selected passage seeds the query).
 - **Hover a citation** (or any in-paper link: figure, section, footnote) to peek at what
   it points to — the reference entry, read from the PDF's text. Clicking pins the card
@@ -148,5 +150,6 @@ app picks the new file up through its watcher.
 - No bundler: plain scripts; xterm.js is loaded from `node_modules` via script tags.
 - `PAPYR_SCREENSHOT=out.png npm start` — captures the window after load and exits.
 - `npm test` — runs the automated E2E suite against throwaway config + library dirs
-  (safe while a real Papyr instance is running); exits nonzero on failure.
+  and a stand-in terminal shell (safe while a real Papyr instance is running); exits
+  nonzero on failure. Launching with `PAPYR_E2E` alone is refused.
 - If node-pty complains about `NODE_MODULE_VERSION`, run `npm run rebuild`.
