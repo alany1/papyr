@@ -14,10 +14,20 @@ protocol.registerSchemesAsPrivileged([
 
 // Load the test observers before startup so they catch even a brief activation.
 const e2e = process.env.PAPYR_E2E ? require('./e2e') : null;
-// The suite rewrites its config, library and terminal; only scripts/e2e.sh
-// (npm test) gives it throwaway ones and a stand-in shell.
-if (e2e && !(process.env.PAPYR_USER_DATA && process.env.PAPYR_LIBRARY && process.env.PAPYR_E2E_PTY_LOG)) {
-  console.error('Run the end-to-end suite with npm test, which isolates its config, library and shell.');
+// The suite rewrites its config, library and workspace and types into its
+// terminal; only scripts/e2e.sh (npm test) gives it throwaway folders under
+// the temp folder and the stand-in shell, so refuse anything else before a
+// window or terminal starts.
+function e2eIsolated() {
+  const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
+  const tmp = real(require('os').tmpdir());
+  const inTmp = (p) => { const r = p && real(p); return !!(r && tmp && r.startsWith(tmp + path.sep)); };
+  const standIn = real(path.join(__dirname, '..', '..', 'scripts', 'e2e-shell.sh'));
+  return ['PAPYR_USER_DATA', 'PAPYR_LIBRARY', 'PAPYR_WORKSPACE'].every((k) => inTmp(process.env[k])) &&
+    !!process.env.PAPYR_E2E_PTY_LOG && !!standIn && real(process.env.SHELL || '') === standIn;
+}
+if (e2e && !e2eIsolated()) {
+  console.error('Run the end-to-end suite with npm test, which isolates its folders and terminal shell.');
   process.exit(2);
 }
 if (e2e && process.platform === 'darwin') app.dock.hide();

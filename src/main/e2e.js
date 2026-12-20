@@ -683,19 +683,26 @@ async function run(win) {
       }
       return js(`${JSON.stringify(ids)}.every(id => document.getElementById(id + '-pane').classList.contains('minimized'))`);
     };
-    const restoreOrders = async (rectsBefore, savedBefore, pairs) => {
+    const restoreOrders = async (layoutName, rectsBefore, savedBefore, pairs) => {
       for (const [hide, show] of pairs) {
         const hid = await hidePanes(hide);
         await showFromDock(show);
         const [rects, saved] = [await allRects(), JSON.stringify(config.get().ui.layout)];
-        check(`${hide.join(' and ')} hidden, then shown as ${show.join(' then ')}, return to the same layout`,
+        check(`${layoutName}: ${hide.join(' and ')} hidden, then shown as ${show.join(' then ')}, return to the same layout`,
           hid && rects === rectsBefore && saved === savedBefore, `${rectsBefore} -> ${rects} / ${savedBefore} -> ${saved}`);
       }
     };
-    await restoreOrders(rectsBeforeMin, savedBeforeMin, [
-      [['note', 'term'], ['note', 'term']],
-      [['note', 'term'], ['term', 'note']],
-      [['pdf', 'note'], ['pdf', 'note']],
+    // both orders for the two panes stacked in one column, and for one of
+    // them with the pane in the other column
+    const stackCol = JSON.parse(savedBeforeMin).columns.find((c) => c.panes.length === 2);
+    check('a column holds two stacked panes to restore', !!stackCol, savedBeforeMin);
+    const mates = stackCol ? stackCol.panes.map((p) => p.id) : ['note', 'term'];
+    const loner = ['pdf', 'note', 'term'].find((id) => !mates.includes(id));
+    await restoreOrders('stacked', rectsBeforeMin, savedBeforeMin, [
+      [mates, mates],
+      [mates, [...mates].reverse()],
+      [[mates[1], loner], [mates[1], loner]],
+      [[mates[1], loner], [loner, mates[1]]],
     ]);
     await hidePanes(['pdf', 'note']);
     win.webContents.send('menu:command', 'toggle-term');
@@ -781,12 +788,24 @@ async function run(win) {
     check('quote button types the selection and its page into the terminal, unsent', typed === `"Hello Papyr" (${quotedBase}, p.1) `, JSON.stringify(typed));
     check('quote reveals and focuses the terminal', await js(`!document.getElementById('term-pane').classList.contains('minimized') &&
       !!document.activeElement?.closest('#term-pane')`));
-    // A passage carrying Enter, Escape sequences and other control characters
-    // arrives as one plain line: nothing in it can submit or drive the prompt.
+    // A passage and a paper name carrying Enter, Escape sequences and other
+    // control characters arrive as one plain line: nothing in either can
+    // submit or drive the prompt.
+    const renameSelected = async (name) => {
+      await js(`document.querySelector('#paper-list li.selected').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+      await js(`(() => { const input = document.querySelector('#paper-list .rename-input');
+        input.value = ${JSON.stringify(name)};
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+      return waitFor(`document.querySelector('#paper-list li.selected')?.title === ${JSON.stringify(`${name}.pdf`)}`, 4000);
+    };
+    const controlName = 'Ctl\tName\u001b[1m\u0007End';
+    const renamed = await renameSelected(controlName);
     const beforeControls = ptyBytes();
     await viewerFrame()?.executeJavaScript(`window.parent.postMessage({ type: 'papyr-quote', text: 'one\\r\\ntwo\\u001b[2J three\\u0007\\tfour\\u009b five\\u0004', page: 2 }, '*')`);
     const typedControls = await typedSince(beforeControls);
-    check('quote turns control characters in a passage into spaces', typedControls === `"one two [2J three four five" (${quotedBase}, p.2) `, JSON.stringify(typedControls));
+    check('quote turns control characters in a passage and a paper name into spaces', renamed &&
+      typedControls === '"one two [2J three four five" (Ctl Name [1m End, p.2) ', JSON.stringify(typedControls));
+    check('paper name restored after the control-character quote', await renameSelected(quotedBase));
     await viewerFrame()?.executeJavaScript(`getSelection().removeAllRanges()`);
     await js(`getSelection().removeAllRanges(); document.activeElement?.blur()`);
     const beforeEmpty = ptyBytes();
@@ -802,16 +821,22 @@ async function run(win) {
       (await js(`document.getElementById('term-pane').classList.contains('minimized')`)) === termMinBeforeLink, String(linkTab));
 
     // Intent: when the session really ends, Quote types nothing, keeps the
-    // selection and offers Restart, which starts a new session.
+    // selection and offers Restart, which starts a new session. Writes are
+    // observed where the renderer's input reaches the terminal process, so a
+    // write to a session that is gone counts even though nothing receives it.
+    const libPty = sessions.byContents(win.webContents).pty;
+    const realWrite = libPty.write;
+    const writes = [];
+    libPty.write = (data) => { writes.push(data); return realWrite(data); };
     const endedPid = libStarts().at(-1).pid;
-    process.kill(endedPid, 'SIGTERM');
+    fs.writeFileSync(`${ptyLog}.stop.${endedPid}`, ''); // the stand-in exits on its own
     check('a session that ends shows Exited and offers Restart', await waitFor(`!document.getElementById('term-restart').hidden &&
       /^Exited/.test(document.getElementById('term-status').textContent)`, 3000), await termStatus());
     await selectHello();
-    const beforeStopped = ptyBytes();
+    const writesBeforeStopped = writes.length;
     await js(`document.getElementById('quote-btn').click()`);
     await sleep(600);
-    check('quote into an ended session types nothing', ptyBytes() === beforeStopped);
+    check('quote into an ended session sends nothing to the terminal', writes.length === writesBeforeStopped, JSON.stringify(writes.slice(writesBeforeStopped)));
     check('quote into an ended session keeps the selection and offers Restart',
       /Hello/.test((await viewerFrame()?.executeJavaScript(`getSelection().toString()`)) || '') &&
       await js(`document.activeElement?.id === 'term-restart' && /restart to quote/i.test(document.getElementById('term-status').textContent)`),
@@ -824,7 +849,6 @@ async function run(win) {
     check('restart brings the session back', restarted && libStarts().length === startsBeforeRestart + 1 &&
       restartedPid !== endedPid && alive(restartedPid), `${await termStatus()} ${JSON.stringify(libStarts())}`);
     // A session that cannot start says so, takes no quote and offers Restart.
-    const libPty = sessions.byContents(win.webContents).pty;
     const realStart = libPty.start;
     libPty.start = () => { throw new Error('no shell to run'); };
     try {
@@ -832,13 +856,14 @@ async function run(win) {
       check('a session that cannot start says so and offers Restart', await waitFor(`document.getElementById('term-status').textContent.trim() === 'Could not start' &&
         !document.getElementById('term-restart').hidden`, 3000), await termStatus());
       await selectHello();
-      const beforeFailed = ptyBytes();
+      const writesBeforeFailed = writes.length;
       await js(`document.getElementById('quote-btn').click()`);
       await sleep(400);
-      check('quote into a session that did not start types nothing', ptyBytes() === beforeFailed &&
-        /restart to quote/i.test(await termStatus()), await termStatus());
+      check('quote into a session that did not start sends nothing to the terminal', writes.length === writesBeforeFailed &&
+        /restart to quote/i.test(await termStatus()), `${await termStatus()} ${JSON.stringify(writes.slice(writesBeforeFailed))}`);
     } finally {
       libPty.start = realStart;
+      libPty.write = realWrite;
     }
     await js(`document.getElementById('term-restart').click()`);
     check('restart after a failed start brings the session back', await waitFor(`document.getElementById('term-status').textContent.trim() === 'Running'`, 4000) &&
@@ -872,7 +897,7 @@ async function run(win) {
     await sleep(300);
     const rects3 = await allRects();
     const saved3 = JSON.stringify(config.get().ui.layout);
-    await restoreOrders(rects3, saved3, [
+    await restoreOrders('three columns', rects3, saved3, [
       [['note', 'term'], ['term', 'note']],
       [['pdf', 'term'], ['term', 'pdf']],
       [['pdf', 'term'], ['pdf', 'term']],
@@ -976,7 +1001,24 @@ async function run(win) {
       JSON.stringify({ pdf: await rectOf('pdf'), note: await rectOf('note') }) === JSON.stringify(hiddenTermRects) &&
       (await js(`document.getElementById('term-pane').classList.contains('minimized')`)) &&
       JSON.stringify(config.get().ui.layout) === savedHiddenTerm, JSON.stringify(config.get().ui.layout));
+    // the saved arrangement, hidden pane included, is what a reload draws
+    win.webContents.reload();
+    await sleep(500);
+    await waitFor(`document.getElementById('pdf-frame')?.classList.contains('visible')`, 8000);
+    for (let i = 0; i < 40 && !(await viewerFrame()?.executeJavaScript(`!!document.querySelector('.textLayer span')`).catch(() => false)); i++) await sleep(150);
+    await sleep(300);
+    const reloadedHidden = { pdf: await rectOf('pdf'), note: await rectOf('note') };
+    check('a reload draws the saved layout with the hidden pane still hidden',
+      (await js(`document.getElementById('term-pane').classList.contains('minimized')`)) &&
+      JSON.stringify(reloadedHidden) === JSON.stringify(hiddenTermRects) && JSON.stringify(config.get().ui.layout) === savedHiddenTerm,
+      JSON.stringify({ hiddenTermRects, reloadedHidden }));
+    await js(`
+      (() => { window.__pdfLoads = 0;
+        document.getElementById('pdf-frame').addEventListener('load', () => window.__pdfLoads++); })()
+    `);
     await showFromDock(['term']);
+    check('the hidden pane comes back in place after the reload', JSON.stringify({ pdf: await rectOf('pdf'), note: await rectOf('note'), term: await rectOf('term') }) ===
+      JSON.stringify(layoutBeforeExpand) && JSON.stringify(config.get().ui.layout) === savedBeforeExpand);
     await js(`document.getElementById('note-expand').click()`);
     await sleep(300);
     const expanded = await rectOf('note');
@@ -992,15 +1034,6 @@ async function run(win) {
       JSON.stringify({ layoutBeforeExpand, layoutAfterExpand }));
     check('layout changes keep the paper and terminal sessions', (await js(`window.__pdfLoads`)) === 0 && ptyStarts() === startsBeforeLayout &&
       sessions.byContents(win.webContents).pty.isRunning(), `loads=${await js(`window.__pdfLoads`)} starts=${startsBeforeLayout}->${ptyStarts()}`);
-    // the saved arrangement is what a reload draws
-    win.webContents.reload();
-    await sleep(500);
-    await waitFor(`document.getElementById('pdf-frame')?.classList.contains('visible')`, 8000);
-    for (let i = 0; i < 40 && !(await viewerFrame()?.executeJavaScript(`!!document.querySelector('.textLayer span')`).catch(() => false)); i++) await sleep(150);
-    await sleep(300);
-    const layoutAfterReload = { pdf: await rectOf('pdf'), note: await rectOf('note'), term: await rectOf('term') };
-    check('a reload draws the saved layout', JSON.stringify(layoutAfterReload) === JSON.stringify(layoutBeforeExpand),
-      JSON.stringify({ layoutBeforeExpand, layoutAfterReload }));
 
     win.webContents.send('menu:command', 'layout-stack');
     await waitFor(`document.getElementById('note-pane').getBoundingClientRect().left === document.getElementById('term-pane').getBoundingClientRect().left`, 2000);
