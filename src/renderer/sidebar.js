@@ -80,7 +80,7 @@ const Sidebar = (() => {
     label.className = 'label';
     label.textContent = paper.base;
     li.appendChild(label);
-    li.addEventListener('click', () => handlers.onSelect(paper));
+    li.addEventListener('click', (e) => handlers.onSelect(paper, e));
     li.addEventListener('keydown', (e) => {
       if (e.target === li && (e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault();
@@ -320,8 +320,10 @@ const Sidebar = (() => {
         e.preventDefault();
         if (rendered.length > 0) handlers.onSelect(rendered[0]);
       } else if (e.key === 'Escape') {
-        e.stopPropagation();
+        // A first Escape clears the search; on an empty one it goes on to
+        // close the drawer.
         if (searchEl.value) {
+          e.stopPropagation();
           searchEl.value = '';
           query = '';
           render();

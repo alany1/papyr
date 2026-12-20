@@ -36,7 +36,7 @@
       <span class="tb-line" aria-hidden="true"></span>
     </div>
     <button id="theme-toggle" class="tb-btn"><i data-icon="moon"></i><span>Dark mode</span></button>
-    <button id="quote-btn" class="tb-btn primary"><i data-icon="quote"></i><span>Quote to Claude</span></button>
+    <button id="quote-btn" class="tb-btn primary"><i data-icon="quote"></i><span>Quote<span id="quote-target"> to Claude</span></span></button>
     <button id="shortcuts-btn" class="icon-btn" title="Keyboard shortcuts" aria-label="Keyboard shortcuts"><i data-icon="keyboard"></i></button>
   </header>
 
@@ -67,6 +67,7 @@
 
     <div id="columns">
       <section id="pdf-pane" class="pane" data-pane="pdf" aria-label="Paper">
+        <div class="pane-grip" title="Drag to move the paper" aria-label="Move the paper"><i data-icon="grip"></i></div>
         <div class="pane-body">
           <iframe id="pdf-frame" title="Paper"></iframe>
           <div id="pdf-empty">
@@ -105,7 +106,7 @@
           <span id="term-route"></span>
           <span id="term-status"></span>
           <div class="pane-actions">
-            <button id="term-restart" class="text-btn accent" hidden><i data-icon="restart"></i><span>Restart</span></button>
+            <button id="term-restart" class="text-btn accent" aria-label="Restart the session" title="Restart the session" hidden><i data-icon="restart"></i><span>Restart</span></button>
             <button class="pane-min icon-btn" data-pane="term" title="Hide terminal" aria-label="Hide terminal"><i data-icon="minus"></i></button>
           </div>
         </div>

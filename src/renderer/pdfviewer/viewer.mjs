@@ -113,14 +113,7 @@ window.addEventListener('keydown', (e) => {
     window.parent.postMessage({ type: 'papyr-shortcut', combo }, '*');
   } else if (combo === quoteCombo) {
     e.preventDefault();
-    const sel = window.getSelection();
-    const text = sel ? sel.toString() : '';
-    let page = null;
-    if (sel && sel.anchorNode) {
-      const el = sel.anchorNode.nodeType === Node.ELEMENT_NODE ? sel.anchorNode : sel.anchorNode.parentElement;
-      page = Number(el?.closest('.page')?.dataset.pageNumber) || null;
-    }
-    window.parent.postMessage({ type: 'papyr-quote', text, page }, '*');
+    window.parent.postMessage(currentQuote(), '*');
   }
 });
 
@@ -170,10 +163,13 @@ eventBus.on('updatefindcontrolstate', ({ state, matchesCount }) => {
   showMatches(matchesCount, state === FindState.NOT_FOUND);
 });
 window.__papyrFind = { open: openFind, close: closeFind }; // diagnostics / tests
-// Escape on the page closes the top bar's find, as it would in the field.
+// Escape and clicks on the page reach the app as they would outside this
+// frame: Escape closes the Library drawer or the top bar's find, a click
+// closes the drawer. An Escape that closed the peek stops here.
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && findOpen && peek.hidden) toApp({ type: 'papyr-find-escape' });
+  if (e.key === 'Escape' && !e.defaultPrevented) toApp({ type: 'papyr-escape' });
 });
+window.addEventListener('pointerdown', () => toApp({ type: 'papyr-pointerdown' }), true);
 
 // ---- the app's top bar: find queries, page steps, quote requests ----
 // The page number and count go up to the top bar whenever they change.
@@ -216,6 +212,9 @@ window.addEventListener('message', (e) => {
 // A selection on the page offers Quote right above it.
 const quoteChip = document.getElementById('quote-chip');
 const quoteChipLabel = document.getElementById('quote-chip-label');
+// Overlays stay whole inside the frame, however large the selection or the
+// citation preview.
+const clampTo = (v, max) => Math.max(8, Math.min(v, max));
 function hideQuoteChip() {
   quoteChip.hidden = true;
 }
@@ -229,7 +228,8 @@ function placeQuoteChip() {
   const w = quoteChip.offsetWidth;
   const h = quoteChip.offsetHeight;
   quoteChip.style.left = `${Math.max(8, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 8))}px`;
-  quoteChip.style.top = `${r.top - h - 8 < 8 ? r.bottom + 8 : r.top - h - 8}px`;
+  const top = r.top - h - 8 < 8 ? r.bottom + 8 : r.top - h - 8;
+  quoteChip.style.top = `${clampTo(top, innerHeight - h - 8)}px`;
 }
 container.addEventListener('mouseup', () => setTimeout(placeQuoteChip, 0));
 container.addEventListener('scroll', hideQuoteChip, { passive: true });
@@ -292,9 +292,9 @@ function placePeek() {
   const r = peekLink.getBoundingClientRect();
   const w = peek.offsetWidth;
   const h = peek.offsetHeight;
-  peek.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+  peek.style.left = clampTo(r.left, innerWidth - w - 8) + 'px';
   const below = r.bottom + 6;
-  peek.style.top = (below + h > innerHeight - 8 ? Math.max(8, r.top - h - 6) : below) + 'px';
+  peek.style.top = clampTo(below + h > innerHeight - 8 ? r.top - h - 6 : below, innerHeight - h - 8) + 'px';
 }
 
 async function showPeek(a, pin = false) {

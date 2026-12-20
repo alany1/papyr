@@ -29,6 +29,7 @@ const Icons = (() => {
     restart: 'M4 12a8 8 0 1 0 2.3-5.7 M4 4v4h4',
     calendar: 'M4 6h16v14H4z M4 10h16 M8 3v4 M16 3v4',
     import: 'M12 15V4 M7 10l5 5 5-5 M4 20h16',
+    grip: 'M9 6h.01 M15 6h.01 M9 12h.01 M15 12h.01 M9 18h.01 M15 18h.01',
   };
 
   function svg(name, cls = '') {

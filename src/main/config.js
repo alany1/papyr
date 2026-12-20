@@ -119,14 +119,15 @@ const INITIAL_THEME = 'light';
 // choice there becomes the shared theme once; the old keys are then dropped
 // so no PDF-only override survives beside the theme.
 function migrateTheme() {
-  const hadDark = [config.ui, config.workspaceUi].some((u) => u && u.pdfDark === true);
-  const hadKey = [config.ui, config.workspaceUi].some((u) => u && 'pdfDark' in u);
+  const uis = [config.ui, config.workspaceUi].filter((u) => u && typeof u === 'object' && !Array.isArray(u));
+  const hadDark = uis.some((u) => u.pdfDark === true);
+  const hadKey = uis.some((u) => 'pdfDark' in u);
   if (!THEMES.includes(config.theme)) {
     delete config.theme;
     if (hadDark) config.theme = 'dark';
   }
   if (hadKey) {
-    for (const u of [config.ui, config.workspaceUi]) if (u) delete u.pdfDark;
+    for (const u of uis) delete u.pdfDark;
     save();
   }
 }
@@ -135,10 +136,20 @@ function getTheme() {
   return THEMES.includes(config.theme) ? config.theme : INITIAL_THEME;
 }
 
+// Throws when the choice cannot be written; the theme in memory is then left
+// as it was, so no window repaints to a choice that would not survive.
 function setTheme(theme) {
   if (!THEMES.includes(theme)) return false;
+  const had = Object.prototype.hasOwnProperty.call(config, 'theme');
+  const before = config.theme;
   config.theme = theme;
-  save();
+  try {
+    save();
+  } catch (err) {
+    if (had) config.theme = before;
+    else delete config.theme;
+    throw err;
+  }
   return true;
 }
 

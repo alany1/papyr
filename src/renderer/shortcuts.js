@@ -60,6 +60,9 @@ const Shortcuts = (() => {
     actions.push({ id, label, combo, handler, fixed: !!opts.fixed });
   }
 
+  const CONTROLS = 'button, a[href], input, select, summary, [role="button"], [role="separator"], [role="option"]';
+  const onControl = (el) => !!(el && el.closest && el.closest(CONTROLS));
+
   function init(saved, changed) {
     overrides = saved && typeof saved === 'object' ? { ...saved } : {};
     onChange = changed;
@@ -68,6 +71,9 @@ const Shortcuts = (() => {
       if (capturing) return; // the capture listener owns the keyboard
       const combo = eventCombo(ev);
       if (!combo) return;
+      // Tab on a control is how the keyboard moves between controls, so a bare
+      // Tab binding gives way there.
+      if (/^(Shift\+)?Tab$/.test(combo) && onControl(ev.target)) return;
       if (trigger(combo)) ev.preventDefault();
     });
 
@@ -189,9 +195,13 @@ const Shortcuts = (() => {
     overlay().addEventListener('click', (e) => {
       if (e.target === overlay()) setOpen(false);
     });
+    // Capture phase: the panel is on top, so its Escape closes only the panel.
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !capturing && !overlay().hidden) setOpen(false);
-    });
+      if (e.key === 'Escape' && !capturing && !overlay().hidden) {
+        e.preventDefault();
+        setOpen(false);
+      }
+    }, true);
   }
 
   return { init, add, comboFor, displayFor, trigger, isOpen: () => !overlay().hidden };

@@ -116,6 +116,9 @@ html, body {
   z-index: 11;
   width: max-content;
   max-width: min(440px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  display: flex;
+  flex-direction: column;
   padding: 10px 12px 8px;
   background: var(--writing);
   border: 1px solid var(--line);
@@ -128,12 +131,15 @@ html, body {
 #peek[hidden] { display: none; }
 #peek-text {
   max-height: 180px;
+  min-height: 0;
+  flex: 0 1 auto;
   overflow: auto;
   user-select: text;
   overflow-wrap: anywhere;
 }
 #peek-text.dim { color: var(--mid); }
 #peek-foot {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;

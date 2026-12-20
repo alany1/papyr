@@ -79,7 +79,7 @@ const WorkspaceSidebar = (() => {
       li.classList.add('selected');
       li.setAttribute('aria-current', 'true');
     }
-    li.addEventListener('click', () => handlers.onSelect(d));
+    li.addEventListener('click', (e) => handlers.onSelect(d, e));
     li.addEventListener('keydown', (e) => {
       if (e.target === li && (e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault();
@@ -206,8 +206,10 @@ const WorkspaceSidebar = (() => {
         e.preventDefault();
         if (firstHit) firstHit();
       } else if (e.key === 'Escape') {
-        e.stopPropagation();
+        // A first Escape clears the search; on an empty one it goes on to
+        // close the drawer.
         if (searchEl.value) {
+          e.stopPropagation();
           searchEl.value = '';
           query = '';
           render();

@@ -7,9 +7,11 @@
 // reload the PDF. Structure changes only rebuild the cheap divider elements.
 //
 // Two arrangements exist at once: the saved one (`state`, persisted per
-// window) and the one drawn (`view`). They differ only temporarily — a note
-// expanded alone, or a window narrower than COMPACT_PX that stacks the right
-// panes — and a temporary view is never written over the saved one.
+// window) and the one drawn (`view`). A minimized pane stays in `state` at its
+// place and size and is only left out of `view`, so restoring it puts it back
+// exactly. A temporary view — a note expanded alone, or a window narrower than
+// COMPACT_PX that stacks the right panes — is drawn from copies, so nothing
+// done to it reaches the saved arrangement.
 const Layout = (() => {
   // Which panes this window has: the library shows paper + note + terminal,
   // a workspace window shows document + terminal (no PDF). Set by init().
@@ -18,11 +20,9 @@ const Layout = (() => {
   const GAP = 1; // the divider is the 1 px separator line itself
   const MIN_COL_PX = 150;
   const MIN_PANE_PX = 110;
+  const KEY_STEP_PX = 24; // one arrow-key press on a focused divider
   const COMPACT_PX = 1180;
 
-  // Starting arrangements, from the approved design's submitted defaults:
-  // stacked keeps 61% for the paper and splits the rest 59:41 note over
-  // terminal; three columns start at 46:27:27; a workspace splits 60:40.
   const PRESETS = {
     stack: () => ({
       columns: [
@@ -65,6 +65,7 @@ const Layout = (() => {
   let view = state;
   let temporary = false;
   let isolated = null;
+  let suppressed = []; // left out of the drawn layout for now, never saved
   let compact = false;
   const modeListeners = [];
   let vDividers = []; // index i sits between column i and i+1
@@ -84,20 +85,19 @@ const Layout = (() => {
         seen.add(p.id);
       }
     }
-    const minimized = Array.isArray(s.minimized) ? s.minimized : [];
+    const minimized = [...new Set(Array.isArray(s.minimized) ? s.minimized : [])];
+    if (minimized.some((id) => !PANE_IDS.includes(id))) return null;
+    // Layouts saved before minimized panes kept their place list them outside
+    // the columns: give each its own column at the end.
     for (const id of minimized) {
-      if (!PANE_IDS.includes(id) || seen.has(id)) return null;
-      seen.add(id);
+      if (!seen.has(id)) {
+        s.columns.push({ size: 4, panes: [{ id, size: 1 }] });
+        seen.add(id);
+      }
     }
-    s.minimized = minimized;
-    // Where each minimized pane came from, so restoring puts it back there.
-    const slots = s.slots && typeof s.slots === 'object' ? s.slots : {};
-    s.slots = {};
-    for (const id of minimized) {
-      const h = slots[id];
-      if (h && Number.isInteger(h.col) && Number.isInteger(h.index) && Array.isArray(h.mates)) s.slots[id] = h;
-    }
-    return seen.size === PANE_IDS.length ? s : null;
+    if (minimized.length >= PANE_IDS.length) minimized.pop(); // one pane always shows
+    delete s.slots;
+    return seen.size === PANE_IDS.length ? { columns: s.columns, minimized } : null;
   }
 
   // flex-style grow units; keep sums stable so proportions can't collapse
@@ -111,11 +111,23 @@ const Layout = (() => {
   }
 
   function persist() {
-    if (temporary) return; // a narrow window or an expanded note is not a saved layout
     window.papyr.setUi({ layout: clone(state) });
   }
 
   // ---- Saved vs drawn arrangement ----
+
+  // The saved arrangement without its minimized panes. Panes are the saved
+  // objects themselves and each column keeps its saved one as `src`, so a
+  // divider dragged here resizes the saved arrangement.
+  function shownOf(s) {
+    const hidden = new Set([...s.minimized, ...suppressed]);
+    const columns = [];
+    for (const col of s.columns) {
+      const panes = col.panes.filter((p) => !hidden.has(p.id));
+      if (panes.length) columns.push({ size: col.size, panes, src: col });
+    }
+    return { columns, minimized: s.minimized };
+  }
 
   // A narrow window stacks the panes beside the paper into one column, in
   // their saved order, at the stacked preset's proportions.
@@ -134,17 +146,17 @@ const Layout = (() => {
   }
 
   function derive() {
-    const visibleIds = state.columns.flatMap((c) => c.panes.map((p) => p.id));
-    if (isolated && !visibleIds.includes(isolated)) isolated = null;
+    const shown = shownOf(state);
+    if (isolated && (state.minimized.includes(isolated) || suppressed.includes(isolated))) isolated = null;
     if (isolated) {
       view = { columns: [{ size: 12, panes: [{ id: isolated, size: 1 }] }], minimized: state.minimized };
       temporary = true;
-    } else if (compact && PANE_IDS.includes('pdf') && state.columns.length > 2) {
-      view = stackedOf(state);
+    } else if (compact && PANE_IDS.includes('pdf') && shown.columns.length > 2) {
+      view = stackedOf(shown);
       normalize(view);
       temporary = true;
     } else {
-      view = state;
+      view = shown;
       temporary = false;
     }
   }
@@ -218,6 +230,7 @@ const Layout = (() => {
       paneEls[id].classList.toggle('minimized', state.minimized.includes(id));
       paneEls[id].classList.toggle('isolated-out', !!isolated && id !== isolated);
       paneEls[id].classList.toggle('isolated', id === isolated);
+      paneEls[id].classList.toggle('suppressed', suppressed.includes(id));
     }
     renderDock();
     layoutRects();
@@ -246,14 +259,18 @@ const Layout = (() => {
 
   // ---- Resize dividers ----
 
-  function trackDrag(divider, onMove) {
+  // A divider is dragged with the pointer, or focused and moved with the arrow
+  // keys. `begin` reads the sizes at the start; `apply` takes the offset in px.
+  function trackDrag(divider, begin, apply, axis) {
+    divider.tabIndex = 0;
     divider.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      begin();
       divider.classList.add('dragging');
       overlay.hidden = false;
       const startX = e.clientX;
       const startY = e.clientY;
-      const move = (ev) => onMove(ev.clientX - startX, ev.clientY - startY);
+      const move = (ev) => apply(axis === 'x' ? ev.clientX - startX : ev.clientY - startY);
       const up = () => {
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
@@ -264,33 +281,57 @@ const Layout = (() => {
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);
     });
+    divider.addEventListener('keydown', (e) => {
+      const keys = axis === 'x' ? { ArrowLeft: -1, ArrowRight: 1 } : { ArrowUp: -1, ArrowDown: 1 };
+      if (!(e.key in keys)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      begin();
+      apply(keys[e.key] * KEY_STEP_PX);
+      persist();
+    });
   }
 
+  // Moving a column's right edge resizes that column; the columns to its right
+  // share the difference in proportion to their sizes, so two equal columns
+  // beside the paper stay equal.
   function makeVDivider(leftIndex) {
     const div = document.createElement('div');
     div.className = 'vdivider';
     div.setAttribute('role', 'separator');
     div.setAttribute('aria-orientation', 'vertical');
-    div.addEventListener('pointerdown', () => {
+    div.setAttribute('aria-label', 'Resize columns');
+    let d = null;
+    const begin = () => {
       const cols = view.columns;
       const colUnits = cols.reduce((a, c) => a + c.size, 0);
       const usableW = columnsEl.clientWidth - GAP * (cols.length - 1);
-      div._drag = {
+      const unitsPerPx = colUnits / usableW;
+      const right = cols.slice(leftIndex + 1);
+      const rightTotal = right.reduce((a, c) => a + c.size, 0);
+      const minUnits = MIN_COL_PX * unitsPerPx;
+      const smallest = Math.min(...right.map((c) => c.size));
+      d = {
         left: cols[leftIndex],
-        right: cols[leftIndex + 1],
+        right: right.map((c) => ({ col: c, share: c.size / rightTotal })),
         origLeft: cols[leftIndex].size,
-        unitsPerPx: colUnits / usableW,
-        total: cols[leftIndex].size + cols[leftIndex + 1].size,
-        minUnits: MIN_COL_PX * (colUnits / usableW),
+        unitsPerPx,
+        total: cols[leftIndex].size + rightTotal,
+        minLeft: minUnits,
+        // the smallest column on the right reaches the minimum first
+        minRight: (minUnits * rightTotal) / smallest,
       };
-    }, { capture: true });
-    trackDrag(div, (dx) => {
-      const d = div._drag;
-      const leftSize = Math.min(d.total - d.minUnits, Math.max(d.minUnits, d.origLeft + dx * d.unitsPerPx));
-      d.left.size = leftSize;
-      d.right.size = d.total - leftSize;
+    };
+    const setSize = (col, size) => {
+      col.size = size;
+      if (col.src) col.src.size = size;
+    };
+    trackDrag(div, begin, (dx) => {
+      const leftSize = Math.min(d.total - d.minRight, Math.max(d.minLeft, d.origLeft + dx * d.unitsPerPx));
+      setSize(d.left, leftSize);
+      for (const r of d.right) setSize(r.col, (d.total - leftSize) * r.share);
       layoutRects();
-    });
+    }, 'x');
     return div;
   }
 
@@ -299,11 +340,13 @@ const Layout = (() => {
     div.className = 'hdivider';
     div.setAttribute('role', 'separator');
     div.setAttribute('aria-orientation', 'horizontal');
-    div.addEventListener('pointerdown', () => {
+    div.setAttribute('aria-label', 'Resize panes');
+    let d = null;
+    const begin = () => {
       const col = view.columns[colIndex];
       const paneUnits = col.panes.reduce((a, p) => a + p.size, 0);
       const usableH = columnsEl.clientHeight - GAP * (col.panes.length - 1);
-      div._drag = {
+      d = {
         top: col.panes[topIndex],
         bottom: col.panes[topIndex + 1],
         origTop: col.panes[topIndex].size,
@@ -311,14 +354,13 @@ const Layout = (() => {
         total: col.panes[topIndex].size + col.panes[topIndex + 1].size,
         minUnits: MIN_PANE_PX * (paneUnits / usableH),
       };
-    }, { capture: true });
-    trackDrag(div, (_dx, dy) => {
-      const d = div._drag;
+    };
+    trackDrag(div, begin, (dy) => {
       const topSize = Math.min(d.total - d.minUnits, Math.max(d.minUnits, d.origTop + dy * d.unitsPerPx));
       d.top.size = topSize;
       d.bottom.size = d.total - topSize;
       layoutRects();
-    });
+    }, 'y');
     return div;
   }
 
@@ -326,14 +368,14 @@ const Layout = (() => {
 
   function initSidebar(savedWidth) {
     if (typeof savedWidth === 'number') root.style.setProperty('--w-sidebar', `${savedWidth}px`);
-    sidebarDivider.addEventListener('pointerdown', () => {
-      sidebarDivider._start = sidebarEl.getBoundingClientRect().width;
-    }, { capture: true });
-    trackDrag(sidebarDivider, (dx) => {
-      const w = Math.min(500, Math.max(180, sidebarDivider._start + dx));
+    let start = 0;
+    trackDrag(sidebarDivider, () => {
+      start = sidebarEl.getBoundingClientRect().width;
+    }, (dx) => {
+      const w = Math.min(500, Math.max(180, start + dx));
       root.style.setProperty('--w-sidebar', `${w}px`);
       window.papyr.setUi({ sidebarWidth: w });
-    });
+    }, 'x');
   }
 
   // ---- Pane rearranging ----
@@ -405,56 +447,28 @@ const Layout = (() => {
 
   function minimize(id) {
     if (state.minimized.includes(id)) return;
-    const visible = state.columns.reduce((a, c) => a + c.panes.length, 0);
-    if (visible <= 1) return; // never minimize the last pane
-    const next = clone(state);
-    const ci = next.columns.findIndex((c) => c.panes.some((p) => p.id === id));
-    if (ci < 0) return;
-    const col = next.columns[ci];
-    const pi = col.panes.findIndex((p) => p.id === id);
-    next.slots[id] = {
-      col: ci,
-      index: pi,
-      mates: col.panes.filter((p) => p.id !== id).map((p) => p.id),
-      size: col.panes[pi].size,
-      colSize: col.size,
-    };
-    removePane(next, id);
-    next.minimized.push(id);
-    normalize(next);
+    const shown = PANE_IDS.filter((p) => !state.minimized.includes(p) && !suppressed.includes(p));
+    if (shown.length <= 1) return; // never minimize the last pane
     if (isolated === id) isolated = null;
-    state = next;
+    state = { ...state, minimized: [...state.minimized, id] };
     render();
     persist();
   }
 
-  // Back where it was: into the column it shared if a mate is still there,
-  // otherwise as its own column at its old position.
+  // The pane is still in the saved arrangement, so it returns to its column,
+  // its position in it and its size there.
   function restore(id) {
     if (!state.minimized.includes(id)) return;
-    const next = clone(state);
-    next.minimized = next.minimized.filter((m) => m !== id);
-    const hint = next.slots[id];
-    delete next.slots[id];
-    const home = hint && hint.mates.length > 0
-      ? next.columns.find((c) => c.panes.some((p) => hint.mates.includes(p.id)))
-      : null;
-    if (home) {
-      home.panes.splice(Math.min(hint.index, home.panes.length), 0, { id, size: hint.size });
-    } else {
-      const at = hint ? Math.min(hint.col, next.columns.length) : next.columns.length;
-      next.columns.splice(at, 0, { size: hint ? hint.colSize : 4, panes: [{ id, size: 1 }] });
-    }
-    normalize(next);
-    state = next;
+    state = { ...state, minimized: state.minimized.filter((m) => m !== id) };
     render();
     persist();
   }
 
+  // A pane moves by its header; the paper, which has none, by its grip.
   function initHeaderDrag(id) {
-    const header = paneEls[id].querySelector('.pane-header');
-    if (!header) return; // the paper has no header; the top bar carries its title
-    header.addEventListener('pointerdown', (e) => {
+    const handle = paneEls[id].querySelector('.pane-header, .pane-grip');
+    if (!handle) return;
+    handle.addEventListener('pointerdown', (e) => {
       if (e.target.closest('button')) return;
       if (temporary) return; // rearranging edits the saved layout, so not from a temporary one
       e.preventDefault();
@@ -499,7 +513,6 @@ const Layout = (() => {
       if (!PANE_IDS.includes(el.dataset.pane)) el.classList.add('absent');
     }
     state = validate(ui.layout) || defaultLayout();
-    if (!state.slots) state.slots = {};
     normalize(state);
     compact = window.innerWidth < COMPACT_PX;
     initSidebar(ui.sidebarWidth);
@@ -548,12 +561,22 @@ const Layout = (() => {
     render();
   }
 
-  // View menu presets replace the saved arrangement (all panes shown).
+  // Leave panes out of the drawn layout while the window has nothing for them
+  // (the note of an empty library). The saved layout and the dock are untouched.
+  function setSuppressed(ids) {
+    const next = ids.filter((id) => PANE_IDS.includes(id));
+    const shown = PANE_IDS.filter((id) => !state.minimized.includes(id) && !next.includes(id));
+    if (shown.length === 0) next.length = 0;
+    if (next.join() === suppressed.join()) return;
+    suppressed = next;
+    render();
+  }
+
+  // View menu presets replace the saved arrangement (all panes shown). They
+  // arrange the paper, so a window without one ignores them.
   function applyPreset(name) {
-    const make = PANE_IDS.includes('pdf') ? PRESETS[name] : PRESETS.workspace;
-    if (!make) return;
-    state = make();
-    state.slots = {};
+    if (!PANE_IDS.includes('pdf') || !PRESETS[name]) return;
+    state = PRESETS[name]();
     normalize(state);
     isolated = null;
     render();
@@ -566,6 +589,7 @@ const Layout = (() => {
     reveal,
     isMinimized,
     setIsolated,
+    setSuppressed,
     applyPreset,
     isolatedPane: () => isolated,
     isCompact: () => compact,

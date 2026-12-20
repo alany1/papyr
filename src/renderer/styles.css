@@ -198,11 +198,15 @@ button {
 #find-row.not-found #find-input { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
 #find-row.not-found #find-count { color: var(--danger); }
 .dock-chip { color: var(--accent); font-weight: 600; }
+#theme-toggle.failed { color: var(--danger); }
+/* An empty library has no note to show or quote from yet. */
+body.library-empty #quote-btn { display: none; }
 
-/* Narrow windows: labels give way before the title does */
+/* Narrow windows: the title truncates first; the buttons keep their words
+   and Quote drops only the assistant's name */
 @media (max-width: 1179px) {
-  #theme-toggle span, #quote-btn span { display: none; }
-  #theme-toggle, #quote-btn { padding: 0; width: 30px; }
+  #quote-target { display: none; }
+  #titlebar-crumb { max-width: 16vw; }
   #find-input { width: 150px; }
 }
 
@@ -322,10 +326,11 @@ body.drawer-overlay #sidebar-divider { display: none; }
   display: flex;
   flex-direction: column;
 }
-#columns .pane { position: absolute; }
+#columns .pane { position: absolute; container-type: inline-size; }
 #columns .pane.minimized,
 #columns .pane.absent,
-#columns .pane.isolated-out { display: none; }
+#columns .pane.isolated-out,
+#columns .pane.suppressed { display: none; }
 
 /* 1 px separators with a wider invisible grab area */
 #sidebar-divider { width: 0; flex: none; position: relative; cursor: col-resize; z-index: 6; }
@@ -337,9 +342,12 @@ body.drawer-overlay #sidebar-divider { display: none; }
 .hdivider::before { content: ""; position: absolute; left: 0; right: 0; top: -5px; bottom: -5px; }
 .vdivider:hover, .vdivider.dragging,
 .hdivider:hover, .hdivider.dragging { background: var(--accent); }
-#sidebar-divider:hover::before, #sidebar-divider.dragging::before {
+#sidebar-divider:hover::before, #sidebar-divider.dragging::before,
+#sidebar-divider:focus-visible::before {
   left: -1px; right: -1px; background: var(--accent);
 }
+.vdivider:focus-visible, .hdivider:focus-visible { background: var(--accent); outline: none; }
+#sidebar-divider:focus-visible { outline: none; }
 
 /* ---- Pane headers: 46 px, the drag handle for rearranging ---- */
 .pane-header {
@@ -542,6 +550,25 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
 
 /* ---- Paper ---- */
 #pdf-pane .pane-body { background: var(--tray); overflow: hidden; }
+/* The paper has no header; this grip in its corner moves it like one. */
+.pane-grip {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 3;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--mid);
+  background: color-mix(in srgb, var(--tray) 80%, transparent);
+  cursor: grab;
+  opacity: 0.55;
+}
+.pane-grip:hover, #pdf-pane:hover .pane-grip { opacity: 1; }
+.pane-grip .ic { width: 18px; height: 18px; stroke-width: 2.6; }
+#pdf-pane:not(:has(#pdf-frame.visible)) .pane-grip { display: none; }
 #pdf-frame { border: none; width: 100%; height: 100%; display: none; }
 #pdf-frame.visible { display: block; }
 #pdf-empty {
@@ -588,6 +615,8 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
   padding: 23px 29px 36px;
   tab-size: 2;
 }
+/* the page has no border, so focus shows as an inset accent edge */
+#note-editor:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
 #note-editor::placeholder { color: var(--mid); }
 #note-editor:disabled { opacity: 0.6; }
 
@@ -695,7 +724,21 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
   font-size: 14px;
   flex: none;
 }
-#assistant-confirm-text { flex: 1; min-width: 0; }
+#assistant-confirm-text { flex: 1 1 140px; min-width: 0; }
+#assistant-confirm, #note-banner { flex-wrap: wrap; row-gap: 2px; }
+#note-banner-text { flex: 1 1 140px; }
+.tool-name { flex: 0 1 auto; min-width: 0; }
+#assistant-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* Narrow panes (down to the 150 px minimum): headers drop their glyph and
+   the terminal's folder and status words; every control stays whole. */
+@container (max-width: 280px) {
+  .pane-header { padding-left: 10px; padding-right: 6px; gap: 4px; }
+  #term-pane .pane-header { padding-left: 6px; }
+  .pane-glyph, #term-route, #term-status { display: none; }
+  #term-restart span { display: none; }
+  #note-banner, #assistant-confirm { padding-left: 10px; padding-right: 6px; }
+}
 #term {
   flex: 1;
   min-height: 0;

@@ -16,7 +16,7 @@ printf '{"ui":{"pdfDark":true},"workspaceUi":{"pdfDark":false}}\n' > "$UD/config
 OUT=${1:-/tmp/papyr-e2e-results.json}
 trap 'rm -rf "$UD" "$LIB" "$WS"' EXIT
 
-PAPYR_E2E_SEEDED_DARK=1 PAPYR_USER_DATA="$UD" PAPYR_LIBRARY="$LIB" PAPYR_WORKSPACE="$WS" PAPYR_E2E="$OUT" npx electron .
+SHELL="$(cd "$(dirname "$0")" && pwd)/e2e-shell.sh" PAPYR_E2E_PTY_LOG="$UD/pty.log" PAPYR_E2E_SEEDED_DARK=1 PAPYR_USER_DATA="$UD" PAPYR_LIBRARY="$LIB" PAPYR_WORKSPACE="$WS" PAPYR_E2E="$OUT" npx electron .
 code=$?
 if [ -f "$OUT" ]; then
   node -e "

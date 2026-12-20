@@ -45,7 +45,8 @@ after installing, press any key in the pane to retry.
 - The first time the assistant starts in your library it asks **"do you trust
   this folder?"** — say yes; the folder is your own library.
 - Papyr creates its library at `~/Papyr` automatically (`papers/` and
-  `notes/`). You can move it later with the ⚙ button in the sidebar.
+  `notes/`). You can move it later with the folder button at the bottom of the
+  Library.
 
 ## 4. Daily use
 
@@ -54,32 +55,38 @@ after installing, press any key in the pane to retry.
   straight into `~/Papyr/papers/` in Finder. If a paper is already in your
   library (same file, or same name), Papyr asks whether to open the existing
   one or add this as a separate paper.
-- **⇧⇥** (Shift+Tab) toggles the paper list; click a paper to read it — its note opens
-  beside it and autosaves as you type. The search box at the top of the list
-  filters papers as you type (**⇧⌘F** jumps to it; Enter opens the top match). Hover a paper and click **✕** to delete
-  it (paper + note go to the Trash, so it's recoverable), or click **☆** to star
+- The **Library** button at the top left (or **⇧⇥**, Shift+Tab) shows the paper list;
+  click a paper to read it — its note opens beside it and autosaves as you type. The
+  search box at the top of the list filters papers as you type (**⇧⌘F** jumps to it;
+  Enter opens the top match). Hover a paper and click the **trash** button to delete
+  it (paper + note go to the Trash, so it's recoverable), or click the **star** to star
   it — e.g. to mark papers you still want to read. Starred papers gather in a
   **Starred** group at the top of the list (you can also drag a paper onto that
   header to star it). **⌘E** flips the note between editing
-  and rendered reading view (markdown + LaTeX). **⌘F** finds a word or phrase
-  in the open paper (Enter / Shift+Enter jump between matches, Esc closes).
+  and rendered reading view (markdown + LaTeX). **⌘F** opens Find in the top bar
+  for the open paper (Enter / Shift+Enter jump between matches, Esc closes).
   Hover a citation like [5] to see the reference it points to (⌘-click to jump there).
 - **Ask the assistant** about what you're reading: it always knows which paper
   is open, so "summarize this paper" or "draft this paper's note" just works.
-  Select a passage in the PDF or note and hit **⌘⌥K** to quote it into the
-  assistant input. **Shift+Enter** makes a newline; **Enter** sends.
-- The **⌘ button in the title bar** lists all shortcuts and lets you rebind
+  Select a passage in the PDF or note and press **Quote** in the top bar (or the
+  Quote button over the selection, or **⌘⌥K**) to put it in the assistant input
+  without sending. **Shift+Enter** makes a newline; **Enter** sends.
+- The **keyboard button at the right of the top bar** lists all shortcuts and lets you rebind
   them (click a shortcut, press the new keys). Handy one: **⇧⌘T** folds or
   expands every group in the paper list at once.
-- Drag pane headers to rearrange the layout; **–** minimizes a pane (a chip in
-  the title bar brings it back). **Tab** shows or hides the assistant; the note
-  pane has a toggle too, unbound until you give it a key in the ⌘ panel; **☾** in the paper header inverts PDF pages
-  for dark reading.
+- Drag pane headers (or the paper's corner grip) to rearrange the layout; **–**
+  hides a pane (a "Show …" button in the top bar brings it back). **View →
+  Three-Column Layout** puts the panes side by side. **Tab** shows or hides the
+  assistant; the note pane has a toggle too, unbound until you give it a key in
+  the shortcuts panel. **Dark mode** in the top bar switches the paper and every
+  panel together.
 
 ## If something looks stuck
 
 - *"claude CLI not found on PATH"* in the assistant pane → do step 2, then
   press any key in the pane.
-- *"[claude exited]"* → press any key in the pane to restart the session.
-- The assistant switch button (header of the assistant pane) restarts the
-  session with the other CLI — current conversation is discarded.
+- *"Exited"* in the assistant pane's header → press **Restart** there (or any
+  key in the pane) to start the session again.
+- The assistant name in the assistant pane's header switches to the other CLI;
+  it asks first, because switching restarts the session and discards the
+  current conversation.

@@ -2,6 +2,7 @@ const TermPane = (() => {
   let term = null;
   let fitAddon = null;
   let restartArmed = false;
+  let running = false; // a session is up and taking input
   let assistant = 'claude';
   let assistants = ['claude'];
   const listeners = [];
@@ -66,12 +67,13 @@ const TermPane = (() => {
   const confirmEl = () => document.getElementById('assistant-confirm');
 
   // What the header says about the session: running, or how it ended.
-  function setStatus(running, exitCode) {
+  function setStatus(isRunning, exitCode) {
+    running = isRunning;
     const el = statusEl();
-    el.classList.toggle('running', running);
-    el.classList.toggle('exited', !running);
-    el.textContent = running ? 'Running' : `Exited (code ${exitCode})`;
-    restartBtn().hidden = running;
+    el.classList.toggle('running', isRunning);
+    el.classList.toggle('exited', !isRunning);
+    el.textContent = isRunning ? 'Running' : `Exited (code ${exitCode})`;
+    restartBtn().hidden = isRunning;
   }
 
   function fit() {
@@ -139,11 +141,7 @@ const TermPane = (() => {
   function init(cfg) {
     if (cfg && cfg.assistant) assistant = cfg.assistant;
     if (cfg && Array.isArray(cfg.assistants) && cfg.assistants.length) assistants = cfg.assistants;
-    if (cfg && cfg.folder) {
-      const route = document.getElementById('term-route');
-      route.textContent = cfg.folder.split(/[\\/]/).filter(Boolean).pop() || cfg.folder;
-      route.title = `Runs in ${cfg.folder}`;
-    }
+    if (cfg && cfg.folder) setFolder(cfg.folder);
     updateNames();
     document.getElementById('assistant-switch').addEventListener('click', () => setConfirmOpen(confirmEl().hidden));
     document.getElementById('assistant-confirm-no').addEventListener('click', () => setConfirmOpen(false));
@@ -214,9 +212,27 @@ const TermPane = (() => {
     term?.focus();
   }
 
-  // Insert text into the assistant's input line (single line, as if typed)
+  // Type text into the assistant's input line, never pressing a key: control
+  // characters (Enter, Escape sequences) become spaces, so inserted text can
+  // neither submit the prompt nor drive the program. False when no session is
+  // running to take it.
   function insert(text) {
-    window.papyr.term.input(text);
+    if (restartArmed || !running) return false;
+    window.papyr.term.input(String(text).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' '));
+    return true;
+  }
+
+  // Ask for a restart: the session ended, so what was meant for it waits.
+  function promptRestart(what) {
+    statusEl().textContent = `Exited — restart to ${what}`;
+    restartBtn().hidden = false;
+    restartBtn().focus();
+  }
+
+  function setFolder(folder) {
+    const route = document.getElementById('term-route');
+    route.textContent = folder.split(/[\\/]/).filter(Boolean).pop() || folder;
+    route.title = `Runs in ${folder}`;
   }
 
   // Called with the assistant's short name now and after every switch.
@@ -225,5 +241,5 @@ const TermPane = (() => {
     fn(SHORT[assistant] || assistant);
   }
 
-  return { init, restart, fit, focus, insert, setTheme, onAssistantChange };
+  return { init, restart, fit, focus, insert, promptRestart, setFolder, setTheme, onAssistantChange };
 })();

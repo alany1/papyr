@@ -44,6 +44,13 @@ function pushState(s) {
     .catch(console.error);
 }
 
+// The command this window's session runs. Fixed at its first start so a
+// reload, or a switch made in the other window, never changes it underneath.
+function commandOf(s) {
+  if (!s.command) s.command = config.get().assistant;
+  return s.command;
+}
+
 let registered = false;
 let hooks = { openWorkspace: null, chooseWorkspace: null, onThemeChanged: null };
 
@@ -59,7 +66,7 @@ function register(h) {
       folder: s.folder,
       libraryPath: s.folder, // legacy name; the renderer shows it in the sidebar footer
       ui: config.uiFor(s.kind),
-      assistant: config.get().assistant,
+      assistant: commandOf(s),
       assistants: config.ASSISTANTS,
       workspacePath: config.get().workspacePath,
       theme: config.getTheme(),
@@ -68,14 +75,23 @@ function register(h) {
 
   // The theme is shared: a press in either window repaints every window.
   ipcMain.handle('theme:set', (_e, theme) => {
-    if (!config.setTheme(theme)) return { ok: false, error: 'Unknown theme' };
+    try {
+      if (!config.setTheme(theme)) return { ok: false, error: 'Unknown theme' };
+    } catch (err) {
+      return { ok: false, error: `Could not save the theme: ${err.message}` };
+    }
     if (hooks.onThemeChanged) hooks.onThemeChanged(theme);
     return { ok: true, theme };
   });
 
+  // The switch belongs to the window that asked: its session restarts with the
+  // new command, the other window keeps its own. The saved choice is only the
+  // default for windows opened later.
   ipcMain.handle('assistant:set', (e, name) => {
     if (!config.setAssistant(name)) return { ok: false, error: 'Unknown assistant' };
-    S(e).pty.kill(); // this window's renderer restarts its terminal with the new command
+    const s = S(e);
+    s.command = name;
+    s.pty.kill(); // this window's renderer restarts its terminal with the new command
     return { ok: true, assistant: name };
   });
 
@@ -296,7 +312,7 @@ function register(h) {
       cols: size && size.cols,
       rows: size && size.rows,
       cwd: s.folder,
-      command: config.get().assistant,
+      command: commandOf(s),
     });
   });
 

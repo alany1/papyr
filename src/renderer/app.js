@@ -58,18 +58,39 @@
       applyDrawer();
     });
     sidebarToggle.addEventListener('click', () => setSidebarHidden(drawerOpen));
-    // Escape or a click on the page closes the drawer.
+    // Escape or a click on the page closes the drawer. The paper's frame
+    // relays both from inside it (see the message handler).
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && overlayMode && drawerOpen && !e.defaultPrevented) setSidebarHidden(true);
+      if (e.key === 'Escape' && !e.defaultPrevented) closeDrawerOrFind();
     });
-    document.getElementById('columns').addEventListener('pointerdown', () => {
-      if (overlayMode && drawerOpen) setSidebarHidden(true);
-    });
+    document.getElementById('columns').addEventListener('pointerdown', () => dismissDrawer());
+    // A double-click renames a row, so its first click must not close the
+    // drawer under the second.
+    document.getElementById('sidebar').addEventListener('dblclick', () => clearTimeout(dismissTimer), true);
   }
 
-  // Choosing something in the drawer closes it.
-  function dismissDrawer() {
+  let closeFindHook = () => false;
+  // Escape closes what is on top: the drawer, then Find.
+  function closeDrawerOrFind() {
     if (overlayMode && drawerOpen) setSidebarHidden(true);
+    else closeFindHook();
+  }
+
+  // Choosing something in the drawer closes it; a mouse choice waits out the
+  // double-click time first.
+  const DBLCLICK_MS = 400;
+  let dismissTimer = null;
+  function dismissDrawer(ev) {
+    clearTimeout(dismissTimer);
+    if (!(overlayMode && drawerOpen)) return;
+    if (ev && ev.type === 'click' && ev.detail > 1) return; // a double-click's second click
+    if (ev && ev.type === 'click' && ev.detail === 1) {
+      dismissTimer = setTimeout(() => {
+        if (overlayMode && drawerOpen) setSidebarHidden(true);
+      }, DBLCLICK_MS);
+    } else {
+      setSidebarHidden(true);
+    }
   }
 
   function initTheme(theme) {
@@ -102,13 +123,19 @@
   // Quote the current selection into the assistant input and focus it (⌘⌥K
   // or the top-bar button). The PDF viewer forwards its selection via
   // postMessage; a selection in the note pane is quoted directly; with no
-  // selection it just jumps focus. Nothing is submitted.
+  // selection it just jumps focus. Nothing is submitted. With the session
+  // ended nothing is inserted: the selection stays and Restart is offered.
+  const oneLine = (t) => String(t || '').replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, ' ').trim();
   function quoteToAssistant(text, source) {
-    const clean = (text || '').replace(/\s+/g, ' ').trim().slice(0, 4000);
-    const snippet = clean ? `"${clean}" (${source}) ` : '';
+    const clean = oneLine(text).slice(0, 4000);
+    const snippet = clean ? `"${clean}" (${oneLine(source)}) ` : '';
     Layout.reveal('term');
     dismissDrawer();
-    if (snippet) TermPane.insert(snippet);
+    if (snippet && !TermPane.insert(snippet)) {
+      TermPane.promptRestart('quote');
+      window.__papyrLastQuote = null; // diagnostics / tests
+      return;
+    }
     TermPane.focus();
     window.__papyrLastQuote = snippet; // diagnostics / tests
   }
@@ -130,7 +157,7 @@
     quoteBtn.addEventListener('click', onQuote);
     TermPane.onAssistantChange((name) => {
       assistantShort = name;
-      quoteBtn.querySelector('span').textContent = `Quote to ${name}`;
+      document.getElementById('quote-target').textContent = ` to ${name}`;
       syncQuoteTitle();
     });
   }
@@ -165,8 +192,13 @@
   // Before a paper is open the page area says how to get one: import when the
   // library is empty, otherwise open the Library.
   function updatePdfEmpty() {
+    // An empty library shows only the welcome and the terminal: the note pane
+    // is left out of the drawn layout (the saved one keeps it) and Quote goes.
+    const libraryEmpty = !selected && Sidebar.count() === 0;
+    document.body.classList.toggle('library-empty', libraryEmpty);
+    Layout.setSuppressed(libraryEmpty ? ['note'] : []);
     if (selected) return;
-    const empty = Sidebar.count() === 0;
+    const empty = libraryEmpty;
     pdfEmpty.title.textContent = empty ? 'Bring in your first paper' : 'Choose a paper';
     pdfEmpty.hint.textContent = empty
       ? 'Drop a PDF or an arXiv link anywhere in this window.'
@@ -187,7 +219,7 @@
   let pageInfo = null;
 
   function updatePageControls() {
-    pageControls.hidden = !selected || !pageInfo || !findRow.hidden;
+    pageControls.hidden = !selected || !pageInfo || !findRow.hidden || Layout.isolatedPane() === 'note';
     if (!pageInfo) return;
     pageLabel.textContent = `${pageInfo.page} / ${pageInfo.pages}`;
     pagePrev.disabled = pageInfo.page <= 1;
@@ -230,6 +262,12 @@
   }
 
   function initFind() {
+    closeFindHook = () => {
+      if (findRow.hidden) return false;
+      closeFind();
+      return true;
+    };
+    Layout.onModeChange(updatePageControls);
     findInput.addEventListener('input', () => {
       if (!findInput.value) {
         findRow.classList.remove('not-found');
@@ -241,11 +279,14 @@
       if (e.key === 'Enter') {
         e.preventDefault();
         postFind('again', e.shiftKey);
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        closeFind();
       }
+    });
+    // Escape anywhere in the find row (the field or its buttons) closes it.
+    findRow.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeFind();
     });
     document.getElementById('find-prev').addEventListener('click', () => postFind('again', true));
     document.getElementById('find-next').addEventListener('click', () => postFind('again', false));
@@ -264,8 +305,8 @@
     updatePageControls();
   }
 
-  async function selectPaper(paper) {
-    dismissDrawer();
+  async function selectPaper(paper, ev) {
+    dismissDrawer(ev);
     if (selected && selected.relPath === paper.relPath) return;
     await Note.flush();
     selected = paper;
@@ -442,7 +483,7 @@
     clearSelection();
     Sidebar.setData(await window.papyr.listPapers());
     updatePdfEmpty();
-    document.getElementById('term-route').textContent = folderName(result.libraryPath);
+    TermPane.setFolder(result.libraryPath);
     await TermPane.restart();
   }
 
@@ -483,8 +524,8 @@
       return segs[0];
     };
 
-    async function selectDoc(doc) {
-      dismissDrawer();
+    async function selectDoc(doc, ev) {
+      dismissDrawer(ev);
       if (selectedDoc && selectedDoc.rel === doc.rel) return;
       await Note.flush();
       selectedDoc = doc;
@@ -541,7 +582,7 @@
     async function switchFolder(folder) {
       cfg.folder = folder;
       WorkspaceSidebar.setFolder(folder);
-      document.getElementById('term-route').textContent = folderName(folder);
+      TermPane.setFolder(folder);
       clearDoc();
       WorkspaceSidebar.setDocs(await window.papyr.listDocs());
       await TermPane.restart();
@@ -553,7 +594,7 @@
     }
 
     WorkspaceSidebar.init({
-      onSelect: (d) => selectDoc(d).catch(console.error),
+      onSelect: (d, ev) => selectDoc(d, ev).catch(console.error),
       onNewEntry: (project) => newEntry(project).catch(console.error),
       onToggleCollapse: toggleCollapse,
       onChangeFolder: () => changeFolder().catch(console.error),
@@ -662,8 +703,8 @@
   window.addEventListener('dragenter', (e) => {
     if (!isExternalDrag(e.dataTransfer)) return;
     dragDepth++;
-    const docked = !appEl.classList.contains('sidebar-hidden') && !overlayMode;
-    const sidebarEdge = docked ? document.getElementById('sidebar').getBoundingClientRect().right : 0;
+    // The Library, docked or open as a drawer, keeps its collection drop targets.
+    const sidebarEdge = drawerOpen ? document.getElementById('sidebar').getBoundingClientRect().right : 0;
     dropHint.style.setProperty('--drop-hint-left', `${sidebarEdge}px`);
     dropHint.hidden = false;
   });
@@ -691,11 +732,14 @@
 
   // Paper list is hidden by default; the Library button or ⇧⇥ brings it back.
   initDrawer(ui.sidebarHidden !== false);
-  initQuoteButton(() => {
+  // The button and the shortcut quote the same thing: the note's selection,
+  // else the paper's (which the viewer frame sends back with its page).
+  function quoteSelection() {
     const text = noteSelection();
     if (text || !selected) quoteToAssistant(text, selected ? `${selected.base}, note` : 'note');
     else pdfFrame.contentWindow?.postMessage({ type: 'papyr-quote-request' }, '*');
-  });
+  }
+  initQuoteButton(quoteSelection);
   window.papyr.onMenuCommand(handleMenu);
   window.addEventListener('message', (e) => {
     const d = e.data;
@@ -713,8 +757,10 @@
       openFind(typeof d.seed === 'string' ? d.seed : '');
     } else if (d && d.type === 'papyr-find-state') {
       showFindState(d);
-    } else if (d && d.type === 'papyr-find-escape') {
-      closeFind();
+    } else if (d && d.type === 'papyr-escape') {
+      closeDrawerOrFind();
+    } else if (d && d.type === 'papyr-pointerdown') {
+      dismissDrawer();
     }
   });
   Shortcuts.add('toggle-sidebar', 'show or hide the Library', 'Shift+Tab', () => {
@@ -743,10 +789,7 @@
     if (!selected) return;
     pdfFrame.contentWindow?.postMessage({ type: 'papyr-find' }, '*');
   });
-  Shortcuts.add('quote-selection', 'quote selection to assistant', 'Mod+Alt+K', () => {
-    const text = window.getSelection()?.toString() || '';
-    quoteToAssistant(text, selected ? `${selected.base}, note` : 'note');
-  });
+  Shortcuts.add('quote-selection', 'quote selection to assistant', 'Mod+Alt+K', quoteSelection);
   Shortcuts.add('assistant-newline', 'assistant: newline (enter sends)', 'Shift+Enter', null, { fixed: true });
 
   // The PDF viewer lives in its own frame, so it matches the quote and find

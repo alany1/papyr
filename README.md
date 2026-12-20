@@ -105,12 +105,17 @@ into the editor live, and never clobber unsaved typing (you get a Reload / Keep 
   by side; **View → Stacked Layout** goes back. In a window narrower than 1180 px the
   columns stack for the moment (the saved layout is kept) and the Library opens over the
   paper instead of pushing it aside; Esc or choosing a paper closes it.
-- **Rearrange panes** by dragging the note's or terminal's header: drop on another pane's
-  left/right edge to make a new column, or on its top/bottom half to stack them vertically
-  in one column. Dividers resize columns and stacked panes. The – button hides a pane
-  (View → Show or Hide Paper / Note / Terminal does the same for any pane); a "Show …"
-  button in the top bar brings it back where it was. Expand in the note header shows the
-  note alone for a while.
+- **Rearrange panes** by dragging the note's or terminal's header, or the paper by the
+  grip in its top-left corner: drop on another pane's left/right edge to make a new
+  column, or on its top/bottom half to stack them vertically in one column. Dividers
+  resize columns and stacked panes; dragging the paper's edge in three columns shares the
+  change between the two columns beside it. The – button hides a pane (View → Show or
+  Hide Paper / Note / Terminal does the same for any pane); a "Show …" button in the top
+  bar brings it back to the same place and size. Expand in the note header shows the note
+  alone for a while.
+- **Keyboard:** Tab and Shift+Tab move between controls as usual whenever a button, field
+  or divider has focus; elsewhere they show or hide the terminal and the Library. A
+  focused divider moves with the arrow keys (the new size is saved).
 - Layout, sidebar visibility/width, note mode, theme, and last-opened paper persist
   across launches (stored in config.json, not localStorage — Chromium's DOMStorage only
   flushes every ~5s and loses writes made just before quit).
@@ -126,9 +131,12 @@ into the editor live, and never clobber unsaved typing (you get a Reload / Keep 
 - The keyboard button in the top bar opens the **shortcuts panel**: every keyboard
   shortcut, click one to rebind it (persisted in config as `ui.shortcuts`).
 - The button in the assistant pane's header switches between the `claude` and `codex`
-  CLIs; it asks first, since switching restarts the session (the choice persists).
+  CLIs; it asks first, since switching restarts the session (the choice is the default
+  for windows opened later).
 - The terminal header shows whether the session is running; if the assistant exits,
-  press Restart or any key in the terminal pane to start it again.
+  press Restart or any key in the terminal pane to start it again. Quote waits for the
+  restart: the selection stays and Restart is offered. Each window keeps the assistant
+  it started with until you switch it there.
 
 **Importing from the command line** (no app needed): `npm run import -- <arxiv-or-pdf-url> [collection]`
 uses the same importer as drag-and-drop (arXiv title lookup, dedup) and prints the paper's
