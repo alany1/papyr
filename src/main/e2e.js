@@ -646,6 +646,10 @@ async function run(win) {
     `);
     // Intent: a pane comes back to its column, position and size.
     const allRects = () => js(`JSON.stringify(['pdf', 'note', 'term'].map(id => document.getElementById(id + '-pane').getBoundingClientRect()))`);
+    // from a custom split of the two stacked panes
+    await js(`(() => { const d = document.querySelector('#columns .hdivider'); d.focus();
+      for (let i = 0; i < 3; i++) d.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })); })()`);
+    await sleep(200);
     const rectsBeforeMin = await allRects();
     await js(`document.querySelector('#note-pane .pane-min').click()`);
     await sleep(300);
