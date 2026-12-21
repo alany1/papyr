@@ -68,10 +68,24 @@ const WorkspaceSidebar = (() => {
   function item(d) {
     const li = document.createElement('li');
     li.className = 'paper doc';
-    li.textContent = d.label;
     li.title = d.rel;
-    if (d.rel === selectedRel) li.classList.add('selected');
-    li.addEventListener('click', () => handlers.onSelect(d));
+    li.tabIndex = 0;
+    li.appendChild(Icons.el('file'));
+    const label = document.createElement('span');
+    label.className = 'label';
+    label.textContent = d.label;
+    li.appendChild(label);
+    if (d.rel === selectedRel) {
+      li.classList.add('selected');
+      li.setAttribute('aria-current', 'true');
+    }
+    li.addEventListener('click', (e) => handlers.onSelect(d, e));
+    li.addEventListener('keydown', (e) => {
+      if (e.target === li && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        handlers.onSelect(d);
+      }
+    });
     if (!firstHit) firstHit = () => handlers.onSelect(d);
     return li;
   }
@@ -79,9 +93,10 @@ const WorkspaceSidebar = (() => {
   function header(label, key, count, project) {
     const li = document.createElement('li');
     li.className = 'collection-header doc-header';
-    const chev = document.createElement('span');
-    chev.className = 'chev';
-    chev.textContent = collapsed.has(key) ? '▸' : '▾';
+    li.tabIndex = 0;
+    li.classList.toggle('collapsed', collapsed.has(key));
+    li.setAttribute('aria-expanded', String(!collapsed.has(key)));
+    const chev = Icons.el('chevDown', 'chev');
     const name = document.createElement('span');
     name.className = 'name';
     name.textContent = label;
@@ -92,9 +107,10 @@ const WorkspaceSidebar = (() => {
     if (project) {
       // "+" on a project header: today's journal entry for that project
       const plus = document.createElement('button');
-      plus.className = 'group-add';
-      plus.textContent = '+';
+      plus.className = 'group-add icon-btn';
+      plus.appendChild(Icons.el('plus'));
       plus.title = `Today's journal entry for ${project}`;
+      plus.setAttribute('aria-label', plus.title);
       plus.addEventListener('click', (e) => {
         e.stopPropagation();
         handlers.onNewEntry(project);
@@ -103,6 +119,12 @@ const WorkspaceSidebar = (() => {
     }
     li.appendChild(badge);
     li.addEventListener('click', () => handlers.onToggleCollapse(key));
+    li.addEventListener('keydown', (e) => {
+      if (e.target === li && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        handlers.onToggleCollapse(key);
+      }
+    });
     return li;
   }
 
@@ -125,7 +147,7 @@ const WorkspaceSidebar = (() => {
     if (filtering && shown.length === 0) {
       const li = document.createElement('li');
       li.className = 'no-results';
-      li.textContent = 'nothing matches';
+      li.textContent = 'Nothing matches';
       listEl.appendChild(li);
     }
   }
@@ -150,16 +172,19 @@ const WorkspaceSidebar = (() => {
   }
 
   function setFolder(folder) {
-    footerEl.textContent = folder;
+    const name = folder.split(/[\\/]/).filter(Boolean).pop() || folder;
+    footerEl.textContent = name;
+    footerEl.dataset.name = name;
     footerEl.title = folder;
   }
 
   function flashFooter(message) {
-    const original = footerEl.title;
     footerEl.textContent = message;
+    footerEl.classList.add('flash');
     clearTimeout(footerTimer);
     footerTimer = setTimeout(() => {
-      footerEl.textContent = original;
+      footerEl.textContent = footerEl.dataset.name || '';
+      footerEl.classList.remove('flash');
     }, 4000);
   }
 
@@ -181,8 +206,10 @@ const WorkspaceSidebar = (() => {
         e.preventDefault();
         if (firstHit) firstHit();
       } else if (e.key === 'Escape') {
-        e.stopPropagation();
+        // A first Escape clears the search; on an empty one it goes on to
+        // close the drawer.
         if (searchEl.value) {
+          e.stopPropagation();
           searchEl.value = '';
           query = '';
           render();

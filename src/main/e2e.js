@@ -81,11 +81,52 @@ async function run(win) {
     // Seed an empty (isolated) library; the watcher delivers these to the sidebar.
     const papersRoot = path.join(lib(), 'papers');
     if (!fs.readdirSync(papersRoot).some((f) => f.toLowerCase().endsWith('.pdf'))) {
+      // Intent: a first import that fails says why on the prompt the reader
+      // is looking at; the Library and its footer are still out of sight.
+      const { dialog } = require('electron');
+      const realOpen = dialog.showOpenDialog;
+      // a picked file that is gone by the time it is copied
+      const gone = path.join(require('os').tmpdir(), `papyr-e2e-gone-${process.pid}.pdf`);
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [gone] });
+      try {
+        await waitFor(`document.body.classList.contains('library-empty') && !!document.getElementById('pdf-empty-action')?.offsetParent`, 6000);
+        await js(`document.getElementById('pdf-empty-action').click()`);
+        check('a failed first import shows its error on the prompt', await waitFor(`(() => { const e = document.getElementById('pdf-empty-error');
+          return !e.hidden && !!e.offsetParent && e.textContent.length > 0; })()`, 4000),
+        await js(`document.getElementById('pdf-empty-error').textContent`));
+        dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
+        await js(`document.getElementById('pdf-empty-action').click()`);
+        await sleep(400);
+        check('a cancelled first import shows no error', await js(`document.getElementById('pdf-empty-error').hidden`) &&
+          !fs.readdirSync(papersRoot).some((f) => f.toLowerCase().endsWith('.pdf')));
+      } finally {
+        dialog.showOpenDialog = realOpen;
+      }
       fs.writeFileSync(path.join(papersRoot, 'Alpha Paper.pdf'), minimalPdf());
       fs.writeFileSync(path.join(papersRoot, 'Beta Paper.pdf'), minimalPdf());
       await sleep(1200);
     }
     await sleep(2500); // let app.js + claude spawn settle
+
+    // 0. First launch: the stacked layout (paper 61%, note 59% over terminal) and
+    // an earlier dark-pages choice carried into the one shared theme
+    // (scripts/e2e.sh seeds ui.pdfDark=true as an earlier version left it).
+    if (originalUi.layout === undefined) {
+      const split = await js(`(() => {
+        const cols = document.getElementById('columns').getBoundingClientRect().width;
+        const p = document.getElementById('pdf-pane').getBoundingClientRect();
+        const n = document.getElementById('note-pane').getBoundingClientRect();
+        const t = document.getElementById('term-pane').getBoundingClientRect();
+        return { paper: p.width / cols, note: n.height / (n.height + t.height), stacked: Math.abs(n.left - t.left) < 2 && t.top > n.top };
+      })()`);
+      check('stacked layout is the default', split.stacked && Math.abs(split.paper - 0.61) < 0.01 && Math.abs(split.note - 0.59) < 0.02,
+        JSON.stringify(split));
+    }
+    if (process.env.PAPYR_E2E_SEEDED_DARK) {
+      const cfg = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'config.json'), 'utf8'));
+      check('earlier dark pages become the shared theme', cfg.theme === 'dark' && !('pdfDark' in (cfg.ui || {})) &&
+        (await js(`document.documentElement.classList.contains('theme-dark')`)), JSON.stringify(cfg));
+    }
 
     // 1. Sidebar toggle (hidden is the factory default; a saved preference wins)
     const wasHidden = await js(`document.getElementById('app').classList.contains('sidebar-hidden')`);
@@ -108,6 +149,32 @@ async function run(win) {
     check('tab toggles the assistant pane', (await termMin()) === !termWasMin, `was=${termWasMin}`);
     await js(tab);
     check('tab toggles the assistant pane back', (await termMin()) === termWasMin);
+    // Intent: on a control, Tab moves focus as usual.
+    const tabOnControl = await js(`(() => { const b = document.getElementById('shortcuts-btn'); b.focus();
+      const ev = new KeyboardEvent('keydown', { code: 'Tab', key: 'Tab', bubbles: true, cancelable: true });
+      b.dispatchEvent(ev); return ev.defaultPrevented; })()`);
+    check('tab on a control is left to move focus', tabOnControl === false && (await termMin()) === termWasMin);
+    const tabOn = await js(`['#paper-search', '#paper-list li.paper', '#note-editor'].map(sel => {
+      const el = document.querySelector(sel);
+      const ev = new KeyboardEvent('keydown', { code: 'Tab', key: 'Tab', bubbles: true, cancelable: true });
+      el.dispatchEvent(ev); return ev.defaultPrevented; })`);
+    check('tab on a row or the note editor is left to move focus', tabOn.every((p) => p === false) && (await termMin()) === termWasMin, JSON.stringify(tabOn));
+    // real key presses: Tab walks from the search field to a row, then into its actions
+    const sendTab = async () => {
+      win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' });
+      win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' });
+      await sleep(120);
+    };
+    await js(`document.getElementById('paper-search').focus()`);
+    const walk = [];
+    for (let i = 0; i < 12; i++) {
+      await sendTab();
+      walk.push(await js(`(() => { const a = document.activeElement; return a.matches('li.paper') ? 'row' : a.closest('li.paper') ? 'row-action' : a.id || a.tagName; })()`));
+      if (walk.at(-1) === 'row-action') break;
+    }
+    check('tab moves from the search field through a row to its actions', walk.indexOf('row') >= 0 && walk.indexOf('row-action') > walk.indexOf('row') &&
+      (await termMin()) === termWasMin, walk.join(' > '));
+    await js(`document.activeElement?.blur()`);
     const noteMin = await js(`document.getElementById('note-pane').classList.contains('minimized')`);
     await js(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyN', key: 'n', metaKey: true, altKey: true, cancelable: true }))`);
     check('note toggle is unbound by default', (await js(`document.getElementById('note-pane').classList.contains('minimized')`)) === noteMin);
@@ -186,44 +253,59 @@ async function run(win) {
     check('assistant focused after quote',
       await js(`!!document.activeElement && !!document.activeElement.closest('#term-pane')`));
 
-    // ⌘F: find bar in the viewer frame highlights matches; Esc clears them
-    const found = await viewerFrame()?.executeJavaScript(`
-      (async () => {
-        const wait = async (cond, ms = 4000) => {
-          const end = Date.now() + ms;
-          while (!cond()) { if (Date.now() > end) return false; await new Promise(r => setTimeout(r, 100)); }
-          return true;
-        };
-        window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', metaKey: true, cancelable: true }));
-        const bar = document.getElementById('findbar');
-        const input = document.getElementById('find-input');
-        const opened = !bar.hidden && document.activeElement === input;
-        input.value = 'papyr';
-        input.dispatchEvent(new Event('input'));
-        const highlighted = await wait(() => document.querySelector('.textLayer .highlight.selected'));
-        const count = document.getElementById('find-count').textContent;
-        input.value = 'zzzzqqq';
-        input.dispatchEvent(new Event('input'));
-        const notFound = await wait(() => bar.classList.contains('not-found'));
-        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
-        const cleared = await wait(() => !document.querySelector('.textLayer .highlight'));
-        return { opened, highlighted, count, notFound, closed: bar.hidden, cleared };
-      })()
-    `);
-    check('cmd+f opens the find bar focused', !!found && found.opened, JSON.stringify(found));
-    check('find highlights the match with a count', !!found && found.highlighted && found.count === '1 of 1',
-      JSON.stringify(found));
-    check('find reports no match', !!found && found.notFound, JSON.stringify(found));
-    check('esc closes find and clears highlights', !!found && found.closed && found.cleared,
-      JSON.stringify(found));
-    // the shell's ⌘F reaches the frame too (focus was in the app, not the viewer)
+    // ⌘F in the paper opens find in the top bar; the frame highlights and counts.
+    // Intent: Find lives in the top bar, not on the page.
+    const frameHas = (code) => viewerFrame()?.executeJavaScript(code);
+    const waitFrame = async (code, ms = 4000) => {
+      const end = Date.now() + ms;
+      for (;;) {
+        if (await frameHas(code)) return true;
+        if (Date.now() > end) return false;
+        await sleep(100);
+      }
+    };
+    await frameHas(`getSelection().removeAllRanges(); window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', metaKey: true, cancelable: true }))`);
+    const findOpened = await waitFor(`!document.getElementById('find-row').hidden && document.activeElement === document.getElementById('find-input')`, 2000);
+    check('cmd+f in the paper opens top-bar find focused', findOpened);
+    check('find replaces the page controls while open', await js(`document.getElementById('page-controls').hidden`));
+    const typeFind = (q) => js(`(() => { const i = document.getElementById('find-input'); i.value = ${JSON.stringify(q)}; i.dispatchEvent(new Event('input')); })()`);
+    await typeFind('papyr');
+    const highlighted = await waitFrame(`!!document.querySelector('.textLayer .highlight.selected')`);
+    const countShown = await waitFor(`document.getElementById('find-count').textContent === '1 of 1'`, 3000);
+    check('find highlights the match with a count', highlighted && countShown,
+      await js(`document.getElementById('find-count').textContent`));
+    await typeFind('zzzzqqq');
+    check('find reports no match', await waitFor(`document.getElementById('find-row').classList.contains('not-found') && document.getElementById('find-count').textContent === 'No match'`, 3000));
+    await typeFind('papyr');
+    await waitFrame(`!!document.querySelector('.textLayer .highlight')`);
+    await js(`document.getElementById('find-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+    const findClosed = await js(`document.getElementById('find-row').hidden`);
+    const cleared = await waitFrame(`!document.querySelector('.textLayer .highlight')`);
+    check('esc closes find and clears highlights', findClosed && cleared, JSON.stringify({ findClosed, cleared }));
+    // the shell's ⌘F works with focus outside the paper too
     await js(`document.getElementById('paper-search').focus()`);
     await js(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', metaKey: true, cancelable: true }))`);
-    await sleep(200);
-    check('shell cmd+f opens find in the viewer', await viewerFrame()?.executeJavaScript(
-      `!document.getElementById('findbar').hidden && document.activeElement === document.getElementById('find-input')`
-    ));
-    await viewerFrame()?.executeJavaScript(`window.__papyrFind.close()`);
+    check('shell cmd+f opens top-bar find', await waitFor(`!document.getElementById('find-row').hidden && document.activeElement === document.getElementById('find-input')`, 2000));
+    await js(`document.getElementById('find-close').click()`);
+    check('page controls return after find closes', await waitFor(`!document.getElementById('page-controls').hidden && document.getElementById('page-label').textContent === '1 / 2'`, 2000),
+      await js(`document.getElementById('page-label').textContent`));
+    await js(`document.getElementById('page-next').click()`);
+    check('next page control moves the paper', await waitFor(`document.getElementById('page-label').textContent === '2 / 2'`, 3000),
+      await js(`document.getElementById('page-label').textContent`));
+    await js(`document.getElementById('page-prev').click()`);
+    await waitFor(`document.getElementById('page-label').textContent === '1 / 2'`, 3000);
+    // Intent: page controls and Find belong to a paper on screen. Hiding the
+    // paper closes Find and hides the controls; asking for Find brings it back.
+    await js(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', metaKey: true, cancelable: true }))`);
+    await waitFor(`!document.getElementById('find-row').hidden`, 2000);
+    win.webContents.send('menu:command', 'toggle-pdf');
+    check('hiding the paper closes Find and hides the page controls', await waitFor(`document.getElementById('pdf-pane').classList.contains('minimized') &&
+      document.getElementById('find-row').hidden && document.getElementById('page-controls').hidden`, 2000));
+    await js(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', metaKey: true, cancelable: true }))`);
+    check('find brings a hidden paper back', await waitFor(`!document.getElementById('pdf-pane').classList.contains('minimized') &&
+      !document.getElementById('find-row').hidden`, 2000));
+    await js(`document.getElementById('find-close').click()`);
+    await waitFor(`!document.getElementById('page-controls').hidden`, 2000);
 
     // Hovering a citation peeks at the reference; clicking pins instead of jumping
     const peeked = await viewerFrame()?.executeJavaScript(`
@@ -509,26 +591,66 @@ async function run(win) {
     check('lone pane fills its column (no dead space)',
       Math.abs(fills.pane - fills.col) < 2, JSON.stringify(fills));
 
-    // 5c-iii. PDF dark pages toggle (applied inside the viewer frame)
-    await js(`document.getElementById('pdf-dark').click()`);
+    // 5c-iii. One theme button switches the paper and every panel together.
+    // Intent: a single dark mode button for the PDF and the panels,
+    // shared by both windows.
+    const cfgOnDisk = () => JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'config.json'), 'utf8'));
+    const frameDark = () => viewerFrame()?.executeJavaScript(`document.documentElement.classList.contains('papyr-dark')`);
+    check('no separate PDF dark control', await js(`!document.getElementById('pdf-dark')`));
+    const startTheme = await js(`document.documentElement.classList.contains('theme-dark') ? 'dark' : 'light'`);
+    await js(`document.getElementById('theme-toggle').click()`);
+    const darkNow = startTheme === 'light';
     await sleep(300);
-    check('pdf dark mode applied in viewer', await viewerFrame()?.executeJavaScript(
-      `document.documentElement.classList.contains('papyr-dark')`
-    ));
-    check('pdf dark persisted', JSON.parse(
-      fs.readFileSync(path.join(app.getPath('userData'), 'config.json'), 'utf8')
-    ).ui.pdfDark === true);
-    await js(`document.getElementById('pdf-dark').click()`);
+    check('theme button switches the panels', (await js(`document.documentElement.classList.contains('theme-dark')`)) === darkNow);
+    check('theme button switches the paper', (await frameDark()) === darkNow);
+    const themeLabel = () => js(`document.getElementById('theme-toggle').textContent.trim()`);
+    const labelAfterFirst = await themeLabel();
+    check('theme persisted once for every window', cfgOnDisk().theme === (darkNow ? 'dark' : 'light') &&
+      !('pdfDark' in (cfgOnDisk().ui || {})) && !('pdfDark' in (cfgOnDisk().workspaceUi || {})), JSON.stringify(cfgOnDisk().theme));
+    const wsForTheme = sessions.all().find((s) => s.win !== win);
+    if (wsForTheme) {
+      check('theme reaches the workspace window', await wsForTheme.win.webContents.executeJavaScript(
+        `document.documentElement.classList.contains('theme-dark')`) === darkNow);
+    }
+    // xterm paints its text in the theme's foreground; the pane background alone is CSS
+    const termInk = () => js(`getComputedStyle(document.querySelector('#term .xterm-rows')).color`);
+    check('terminal text follows the theme', (await termInk()) === (darkNow ? 'rgb(233, 238, 235)' : 'rgb(29, 39, 37)'), await termInk());
+    await js(`document.getElementById('theme-toggle').click()`);
     await sleep(300);
-    check('pdf dark toggles off', (await viewerFrame()?.executeJavaScript(
-      `document.documentElement.classList.contains('papyr-dark')`
-    )) === false);
+    check('theme button switches back', (await js(`document.documentElement.classList.contains('theme-dark')`)) === !darkNow &&
+      (await frameDark()) === !darkNow);
+    const labelAfterSecond = await themeLabel();
+    // Intent: a theme that cannot be saved is not shown, so the two
+    // windows never disagree.
+    const cfgPath = path.join(app.getPath('userData'), 'config.json');
+    const themeBeforeFail = await js(`document.documentElement.classList.contains('theme-dark')`);
+    const cfgMode = fs.statSync(cfgPath).mode & 0o777;
+    fs.chmodSync(cfgPath, 0o444);
+    try {
+      await js(`document.getElementById('theme-toggle').click()`);
+      await waitFor(`!!window.__papyrThemeError`, 2000);
+    } finally {
+      fs.chmodSync(cfgPath, cfgMode);
+    }
+    check('an unsaved theme leaves every window as it was', (await js(`document.documentElement.classList.contains('theme-dark')`)) === themeBeforeFail &&
+      (await frameDark()) === themeBeforeFail && cfgOnDisk().theme === config.get().theme &&
+      (!wsForTheme || (await wsForTheme.win.webContents.executeJavaScript(`document.documentElement.classList.contains('theme-dark')`)) === themeBeforeFail) &&
+      /not saved/i.test(await themeLabel()), `${await themeLabel()} ${cfgOnDisk().theme}`);
+    check('theme button names the other mode', labelAfterFirst === (darkNow ? 'Light mode' : 'Dark mode') &&
+      labelAfterSecond === (darkNow ? 'Dark mode' : 'Light mode'), `${labelAfterFirst} / ${labelAfterSecond}`);
 
     // 5c-iv. Minimize / restore panes — the PDF must NOT reload through any of it
     await js(`
       (() => { window.__pdfLoads = 0;
         document.getElementById('pdf-frame').addEventListener('load', () => window.__pdfLoads++); })()
     `);
+    // Intent: a pane comes back to its column, position and size.
+    const allRects = () => js(`JSON.stringify(['pdf', 'note', 'term'].map(id => document.getElementById(id + '-pane').getBoundingClientRect()))`);
+    // from a custom split of the two stacked panes
+    await js(`(() => { const d = document.querySelector('#columns .hdivider'); d.focus();
+      for (let i = 0; i < 3; i++) d.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })); })()`);
+    await sleep(200);
+    const rectsBeforeMin = await allRects();
     await js(`document.querySelector('#note-pane .pane-min').click()`);
     await sleep(300);
     check('minimized pane hidden', await js(`document.getElementById('note-pane').clientWidth === 0`));
@@ -543,19 +665,439 @@ async function run(win) {
     `);
     await sleep(300);
     check('restored pane visible', await js(`document.getElementById('note-pane').clientWidth > 0`));
-    await js(`document.querySelector('#pdf-pane .pane-min').click()`);
-    await js(`document.querySelector('#note-pane .pane-min').click()`);
-    await sleep(300);
-    await js(`document.querySelector('#term-pane .pane-min').click()`);
-    await sleep(200);
+    check('restored pane returns to its place and size', (await allRects()) === rectsBeforeMin, `${rectsBeforeMin} -> ${await allRects()}`);
+    const savedBeforeMin = JSON.stringify(config.get().ui.layout);
+    // Hide panes from the View menu, then bring them back from the dock in the
+    // given order; the arrangement on screen and on disk must come back whole.
+    const LABEL = { pdf: 'paper', note: 'note', term: 'terminal' };
+    const showFromDock = async (ids) => {
+      for (const id of ids) {
+        await js(`[...document.querySelectorAll('#minimized-dock .dock-chip')].find(c => c.textContent.trim() === ${JSON.stringify(`Show ${LABEL[id]}`)}).click()`);
+        await sleep(250);
+      }
+    };
+    const hidePanes = async (ids) => {
+      for (const id of ids) {
+        win.webContents.send('menu:command', `toggle-${id}`);
+        await sleep(250);
+      }
+      return js(`${JSON.stringify(ids)}.every(id => document.getElementById(id + '-pane').classList.contains('minimized'))`);
+    };
+    const restoreOrders = async (layoutName, rectsBefore, savedBefore, pairs) => {
+      for (const [hide, show] of pairs) {
+        const hid = await hidePanes(hide);
+        await showFromDock(show);
+        const [rects, saved] = [await allRects(), JSON.stringify(config.get().ui.layout)];
+        check(`${layoutName}: ${hide.join(' and ')} hidden, then shown as ${show.join(' then ')}, return to the same layout`,
+          hid && rects === rectsBefore && saved === savedBefore, `${rectsBefore} -> ${rects} / ${savedBefore} -> ${saved}`);
+      }
+    };
+    // both orders for the two panes stacked in one column, and for one of
+    // them with the pane in the other column
+    const stackCol = JSON.parse(savedBeforeMin).columns.find((c) => c.panes.length === 2);
+    check('a column holds two stacked panes to restore', !!stackCol, savedBeforeMin);
+    const mates = stackCol ? stackCol.panes.map((p) => p.id) : ['note', 'term'];
+    const loner = ['pdf', 'note', 'term'].find((id) => !mates.includes(id));
+    await restoreOrders('stacked', rectsBeforeMin, savedBeforeMin, [
+      [mates, mates],
+      [mates, [...mates].reverse()],
+      [[mates[1], loner], [mates[1], loner]],
+      [[mates[1], loner], [loner, mates[1]]],
+    ]);
+    await hidePanes(['pdf', 'note']);
+    win.webContents.send('menu:command', 'toggle-term');
+    await sleep(250);
     check('last pane cannot be minimized', await js(`document.getElementById('term-pane').clientWidth > 0`));
-    await js(`[...document.querySelectorAll('#minimized-dock .dock-chip')].forEach(c => c.click())`);
-    await sleep(300);
+    await showFromDock(['note', 'pdf']);
     check('all panes restored', await js(`
       ['pdf', 'note', 'term'].every(id => document.getElementById(id + '-pane').clientWidth > 0)
     `));
+    check('panes restored in reverse order return to the same layout', (await allRects()) === rectsBeforeMin &&
+      JSON.stringify(config.get().ui.layout) === savedBeforeMin, `${rectsBeforeMin} -> ${await allRects()}`);
     check('pdf did not reload during minimize/restore', (await js(`window.__pdfLoads`)) === 0,
       `loads=${await js(`window.__pdfLoads`)}`);
+
+    // The terminal runs the stand-in shell from scripts/e2e.sh, which logs each
+    // start (process id and folder) and records the exact bytes typed into it.
+    const ptyLog = process.env.PAPYR_E2E_PTY_LOG;
+    const ptyBytes = () => (ptyLog && fs.existsSync(ptyLog) ? fs.readFileSync(ptyLog, 'latin1') : '');
+    const startLines = () => (ptyLog && fs.existsSync(`${ptyLog}.starts`) ? fs.readFileSync(`${ptyLog}.starts`, 'utf8') : '')
+      .split('\n').filter(Boolean).map((l) => { const [, pid, ...dir] = l.split(' '); return { pid: Number(pid), dir: dir.join(' ') }; });
+    const startsIn = (folder) => startLines().filter((l) => l.dir === fs.realpathSync(folder));
+    const ptyStarts = () => startLines().length;
+    const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    const libStarts = () => startsIn(lib());
+    const termStatus = () => js(`document.getElementById('term-status').textContent.trim()`);
+
+    // 5c-v. Intent: the terminal header shows the real session
+    // state and asks before a switch restarts it.
+    check('terminal header shows the running session', (await termStatus()) === 'Running' && alive(libStarts().at(-1)?.pid),
+      `${await termStatus()} ${JSON.stringify(libStarts().at(-1))}`);
+    const assistantBefore = config.get().assistant;
+    const startsBeforeAsk = libStarts();
+    await js(`document.getElementById('assistant-switch').click()`);
+    check('assistant switch asks before restarting', await js(`!document.getElementById('assistant-confirm').hidden &&
+      /restarts this session/.test(document.getElementById('assistant-confirm-text').textContent)`) && config.get().assistant === assistantBefore);
+    await js(`document.getElementById('assistant-confirm-no').click()`);
+    await sleep(300);
+    check('cancelling keeps the assistant and its session', await js(`document.getElementById('assistant-confirm').hidden`) &&
+      config.get().assistant === assistantBefore && libStarts().length === startsBeforeAsk.length && alive(startsBeforeAsk.at(-1).pid),
+      JSON.stringify(libStarts()));
+
+    // 5c-vi. Quote button: selection + source go into the prompt unsent, and a
+    // hidden terminal is brought back for it.
+    const typedSince = async (before, ms = 3000) => {
+      const end = Date.now() + ms;
+      let now = ptyBytes();
+      while (now.length === before.length && Date.now() < end) {
+        await sleep(100);
+        now = ptyBytes();
+      }
+      await sleep(200); // the rest of one write
+      return Buffer.from(ptyBytes(), 'latin1').subarray(Buffer.byteLength(before, 'latin1')).toString('utf8');
+    };
+    const selectHello = () => viewerFrame()?.executeJavaScript(`(() => {
+      const el = [...document.querySelectorAll('.textLayer span')].find(n => n.textContent.includes('Hello'));
+      const r = document.createRange(); r.selectNodeContents(el);
+      getSelection().removeAllRanges(); getSelection().addRange(r);
+      return getSelection().toString();
+    })()`);
+    const quotedBase = path.basename(await js(`document.querySelector('#paper-list li.selected').title`), '.pdf');
+    // Hiding the terminal resizes the paper, which re-fits its pages and
+    // drops a selection made meanwhile: select once the pages hold still.
+    const paperSettled = async () => {
+      let last = '';
+      for (let i = 0; i < 40; i++) {
+        const frameBox = await js(`(() => { const f = document.getElementById('pdf-frame'); return [f.clientWidth, f.clientHeight]; })()`);
+        const now = await viewerFrame()?.executeJavaScript(`JSON.stringify([innerWidth, innerHeight, getComputedStyle(document.querySelector('.page')).width,
+          document.querySelectorAll('.page .loadingIcon').length, document.querySelectorAll('.textLayer span').length])`);
+        const [w, h, , loading, spans] = JSON.parse(now || '[]');
+        if (now === last && w === frameBox[0] && h === frameBox[1] && loading === 0 && spans > 0) return true;
+        last = now;
+        await sleep(150);
+      }
+      return false;
+    };
+    win.webContents.send('menu:command', 'toggle-term');
+    await waitFor(`document.getElementById('term-pane').classList.contains('minimized')`, 2000);
+    await paperSettled();
+    await selectHello();
+    const beforeQuote = ptyBytes();
+    await js(`document.getElementById('quote-btn').click()`);
+    const typed = await typedSince(beforeQuote);
+    check('quote button types the selection and its page into the terminal, unsent', typed === `"Hello Papyr" (${quotedBase}, p.1) `, JSON.stringify(typed));
+    check('quote reveals and focuses the terminal', await js(`!document.getElementById('term-pane').classList.contains('minimized') &&
+      !!document.activeElement?.closest('#term-pane')`));
+    // A passage and a paper name carrying Enter, Escape sequences and other
+    // control characters arrive as one plain line: nothing in either can
+    // submit or drive the prompt.
+    const renameSelected = async (name) => {
+      await js(`document.querySelector('#paper-list li.selected').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+      await js(`(() => { const input = document.querySelector('#paper-list .rename-input');
+        input.value = ${JSON.stringify(name)};
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+      return waitFor(`document.querySelector('#paper-list li.selected')?.title === ${JSON.stringify(`${name}.pdf`)}`, 4000);
+    };
+    const controlName = 'Ctl\tName\u001b[1m\u0007End';
+    const renamed = await renameSelected(controlName);
+    const beforeControls = ptyBytes();
+    await viewerFrame()?.executeJavaScript(`window.parent.postMessage({ type: 'papyr-quote', text: 'one\\r\\ntwo\\u001b[2J three\\u0007\\tfour\\u009b five\\u0004', page: 2 }, '*')`);
+    const typedControls = await typedSince(beforeControls);
+    check('quote turns control characters in a passage and a paper name into spaces', renamed &&
+      typedControls === '"one two [2J three four five" (Ctl Name [1m End, p.2) ', JSON.stringify(typedControls));
+    check('paper name restored after the control-character quote', await renameSelected(quotedBase));
+    await viewerFrame()?.executeJavaScript(`getSelection().removeAllRanges()`);
+    await js(`getSelection().removeAllRanges(); document.activeElement?.blur()`);
+    const beforeEmpty = ptyBytes();
+    await js(`document.getElementById('quote-btn').click()`);
+    await sleep(600);
+    check('quote with nothing selected types nothing', ptyBytes() === beforeEmpty, JSON.stringify(ptyBytes().slice(beforeEmpty.length)));
+    // Tab on a link in the paper moves focus instead of toggling a pane
+    const termMinBeforeLink = await js(`document.getElementById('term-pane').classList.contains('minimized')`);
+    const linkTab = await viewerFrame()?.executeJavaScript(`(() => { const a = document.querySelector('.annotationLayer a[href]'); if (!a) return 'no link';
+      const ev = new KeyboardEvent('keydown', { code: 'Tab', key: 'Tab', bubbles: true, cancelable: true }); a.dispatchEvent(ev); return ev.defaultPrevented; })()`);
+    await sleep(200);
+    check('tab on a link in the paper is left to move focus', linkTab === false &&
+      (await js(`document.getElementById('term-pane').classList.contains('minimized')`)) === termMinBeforeLink, String(linkTab));
+
+    // Intent: when the session really ends, Quote types nothing, keeps the
+    // selection and offers Restart, which starts a new session. Writes are
+    // observed where the renderer's input reaches the terminal process, so a
+    // write to a session that is gone counts even though nothing receives it.
+    const libPty = sessions.byContents(win.webContents).pty;
+    const realWrite = libPty.write;
+    const writes = [];
+    libPty.write = (data) => { writes.push(data); return realWrite(data); };
+    const endedPid = libStarts().at(-1).pid;
+    fs.writeFileSync(`${ptyLog}.stop.${endedPid}`, ''); // the stand-in exits on its own
+    check('a session that ends shows Exited and offers Restart', await waitFor(`!document.getElementById('term-restart').hidden &&
+      /^Exited/.test(document.getElementById('term-status').textContent)`, 3000), await termStatus());
+    await selectHello();
+    const writesBeforeStopped = writes.length;
+    await js(`document.getElementById('quote-btn').click()`);
+    await sleep(600);
+    check('quote into an ended session sends nothing to the terminal', writes.length === writesBeforeStopped, JSON.stringify(writes.slice(writesBeforeStopped)));
+    check('quote into an ended session keeps the selection and offers Restart',
+      /Hello/.test((await viewerFrame()?.executeJavaScript(`getSelection().toString()`)) || '') &&
+      await js(`document.activeElement?.id === 'term-restart' && /restart to quote/i.test(document.getElementById('term-status').textContent)`),
+      await js(`document.getElementById('term-status').textContent + ' / ' + document.activeElement?.id`));
+    const startsBeforeRestart = libStarts().length;
+    await js(`document.getElementById('term-restart').click()`);
+    const restarted = await waitFor(`document.getElementById('term-status').textContent.trim() === 'Running'`, 4000);
+    await sleep(300);
+    const restartedPid = libStarts().at(-1)?.pid;
+    check('restart brings the session back', restarted && libStarts().length === startsBeforeRestart + 1 &&
+      restartedPid !== endedPid && alive(restartedPid), `${await termStatus()} ${JSON.stringify(libStarts())}`);
+    // A session that cannot start says so, takes no quote and offers Restart.
+    const realStart = libPty.start;
+    libPty.start = () => { throw new Error('no shell to run'); };
+    try {
+      await js(`TermPane.restart()`);
+      check('a session that cannot start says so and offers Restart', await waitFor(`document.getElementById('term-status').textContent.trim() === 'Could not start' &&
+        !document.getElementById('term-restart').hidden`, 3000), await termStatus());
+      await selectHello();
+      const writesBeforeFailed = writes.length;
+      await js(`document.getElementById('quote-btn').click()`);
+      await sleep(400);
+      check('quote into a session that did not start sends nothing to the terminal', writes.length === writesBeforeFailed &&
+        /restart to quote/i.test(await termStatus()), `${await termStatus()} ${JSON.stringify(writes.slice(writesBeforeFailed))}`);
+    } finally {
+      libPty.start = realStart;
+      libPty.write = realWrite;
+    }
+    await js(`document.getElementById('term-restart').click()`);
+    check('restart after a failed start brings the session back', await waitFor(`document.getElementById('term-status').textContent.trim() === 'Running'`, 4000) &&
+      alive(libStarts().at(-1)?.pid));
+
+    // 5c-vii. Three columns from the View menu; a narrow window stacks them for
+    // now without saving that, and the Library opens over the paper.
+    win.webContents.send('menu:command', 'layout-columns');
+    check('three-column layout from the View menu', await waitFor(`(() => {
+      const ids = ['pdf', 'note', 'term'].map(id => document.getElementById(id + '-pane').getBoundingClientRect());
+      return ids[0].right <= ids[1].left + 2 && ids[1].right <= ids[2].left + 2 && Math.abs(ids[0].top - ids[2].top) < 2;
+    })()`, 2000));
+    await sleep(300);
+    check('three-column layout saved', (config.get().ui.layout?.columns || []).length === 3, JSON.stringify(config.get().ui.layout));
+    const savedColumns = JSON.stringify(config.get().ui.layout);
+    win.setContentSize(1024, 700);
+    const compactStacked = await waitFor(`(() => {
+      const n = document.getElementById('note-pane').getBoundingClientRect();
+      const t = document.getElementById('term-pane').getBoundingClientRect();
+      return Math.abs(n.left - t.left) < 2 && t.top > n.top;
+    })()`, 3000);
+    check('narrow window stacks note over terminal', compactStacked);
+    await sleep(400);
+    check('narrow stacking is not saved', JSON.stringify(config.get().ui.layout) === savedColumns);
+    win.setContentSize(1600, 1000);
+    check('wide window brings the saved columns back', await waitFor(`(() => {
+      const n = document.getElementById('note-pane').getBoundingClientRect();
+      const t = document.getElementById('term-pane').getBoundingClientRect();
+      return n.right <= t.left + 2;
+    })()`, 3000));
+    await sleep(300);
+    const rects3 = await allRects();
+    const saved3 = JSON.stringify(config.get().ui.layout);
+    await restoreOrders('three columns', rects3, saved3, [
+      [['note', 'term'], ['term', 'note']],
+      [['pdf', 'term'], ['term', 'pdf']],
+      [['pdf', 'term'], ['pdf', 'term']],
+    ]);
+    // Intent: a focused divider moves with the arrow keys, and a deliberate
+    // change to the paper's width in three columns splits what remains evenly
+    // between note and terminal. Both are saved as drawn.
+    const rectOf = (id) => js(`(() => { const r = document.getElementById('${id}-pane').getBoundingClientRect();
+      return { left: r.left, top: r.top, width: r.width, height: r.height }; })()`);
+    const sizes = () => config.get().ui.layout.columns.map((c) => c.size);
+    const shareOf = (list, i) => list[i] / list.reduce((a, b) => a + b, 0);
+    const drawnShares = async () => {
+      const w = [await rectOf('pdf'), await rectOf('note'), await rectOf('term')].map((r) => r.width);
+      return w.map((x) => x / w.reduce((a, b) => a + b, 0));
+    };
+    const startsBeforeLayout = ptyStarts();
+    await js(`window.__pdfLoads = 0`);
+    const savedBeforeKeys = sizes();
+    await js(`document.querySelectorAll('#columns .vdivider')[1].focus()`);
+    for (let i = 0; i < 4; i++) {
+      await js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))`);
+    }
+    await sleep(200);
+    const [unevenNote, unevenTerm] = [await rectOf('note'), await rectOf('term')];
+    check('arrow keys move a focused divider', unevenTerm.width - unevenNote.width > 80, `${unevenNote.width} / ${unevenTerm.width}`);
+    const savedUneven = sizes();
+    const drawnUneven = await drawnShares();
+    check('keyboard resize saved as drawn', Math.abs(shareOf(savedUneven, 1) - drawnUneven[1]) < 0.003 &&
+      Math.abs(shareOf(savedUneven, 1) - shareOf(savedBeforeKeys, 1)) > 0.03, JSON.stringify({ savedBeforeKeys, savedUneven, drawnUneven }));
+    const paperBefore = await rectOf('pdf');
+    await js(`
+      (() => { const d = document.querySelectorAll('#columns .vdivider')[0];
+        const r = d.getBoundingClientRect();
+        d.dispatchEvent(new PointerEvent('pointerdown', { clientX: r.x, clientY: 300, bubbles: true }));
+        window.dispatchEvent(new PointerEvent('pointermove', { clientX: r.x - 160, clientY: 300 }));
+        window.dispatchEvent(new PointerEvent('pointerup', { clientX: r.x - 160, clientY: 300 })); })()
+    `);
+    const [paperAfter, noteCol, termCol] = [await rectOf('pdf'), await rectOf('note'), await rectOf('term')];
+    check('paper edge in three columns splits the rest evenly',
+      paperBefore.width - paperAfter.width > 150 && Math.abs(noteCol.width - termCol.width) < 2,
+      JSON.stringify({ paperBefore, paperAfter, noteCol, termCol }));
+    const savedAfterDrag = sizes();
+    const drawnAfterDrag = await drawnShares();
+    check('three-column resize saved as drawn', savedAfterDrag.length === 3 &&
+      Math.abs(shareOf(savedAfterDrag, 0) - drawnAfterDrag[0]) < 0.003 && Math.abs(savedAfterDrag[1] - savedAfterDrag[2]) < 0.01 &&
+      shareOf(savedUneven, 0) - shareOf(savedAfterDrag, 0) > 0.05, JSON.stringify({ savedUneven, savedAfterDrag, drawnAfterDrag }));
+    // A split made in a wide window (paper and note at their 150 px minimum)
+    // stays valid when the paper's edge moves after the window narrows.
+    const dragDivider = (i, dx) => js(`(() => { const d = document.querySelectorAll('#columns .vdivider')[${i}];
+      const r = d.getBoundingClientRect();
+      d.dispatchEvent(new PointerEvent('pointerdown', { clientX: r.x, clientY: 300, bubbles: true }));
+      window.dispatchEvent(new PointerEvent('pointermove', { clientX: r.x + ${dx}, clientY: 300 }));
+      window.dispatchEvent(new PointerEvent('pointerup', { clientX: r.x + ${dx}, clientY: 300 })); })()`);
+    await dragDivider(0, -3000);
+    await dragDivider(1, -3000);
+    win.setContentSize(1200, 1000);
+    await sleep(600);
+    await js(`(() => { const d = document.querySelectorAll('#columns .vdivider')[0]; d.focus();
+      d.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); })()`);
+    await sleep(200);
+    const squeezed = sizes();
+    const squeezedWidths = [await rectOf('pdf'), await rectOf('note'), await rectOf('term')].map((r) => r.width);
+    check('a resize after the window narrows saves only valid sizes', squeezed.length === 3 && squeezed.every((x) => x > 0) &&
+      squeezedWidths.every((w) => w >= 149), JSON.stringify({ squeezed, squeezedWidths }));
+    win.setContentSize(1600, 1000);
+    win.webContents.send('menu:command', 'layout-columns');
+    await sleep(600);
+
+    // Intent: the paper can be moved like the other panes, by its grip.
+    await js(`
+      (() => { const g = document.querySelector('#pdf-pane .pane-grip');
+        const gr = g.getBoundingClientRect();
+        g.dispatchEvent(new PointerEvent('pointerdown', { clientX: gr.x + 8, clientY: gr.y + 8, bubbles: true }));
+        const tr = document.getElementById('term-pane').getBoundingClientRect();
+        const x = tr.right - 10, y = tr.y + tr.height / 2;
+        window.dispatchEvent(new PointerEvent('pointermove', { clientX: x - 30, clientY: y }));
+        window.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y }));
+        window.dispatchEvent(new PointerEvent('pointerup', { clientX: x, clientY: y })); })()
+    `);
+    await sleep(400);
+    const [movedPaper, movedTerm] = [await rectOf('pdf'), await rectOf('term')];
+    check('paper moves by its grip', movedPaper.left > movedTerm.left + 10, JSON.stringify({ movedPaper, movedTerm }));
+    check('paper move saved', config.get().ui.layout.columns.at(-1).panes.some((p) => p.id === 'pdf'), JSON.stringify(config.get().ui.layout));
+
+    // Intent: Expand shows the note alone for now; collapsing
+    // brings every pane back where it was, and the page controls step aside.
+    const layoutBeforeExpand = { pdf: await rectOf('pdf'), note: await rectOf('note'), term: await rectOf('term') };
+    const savedBeforeExpand = JSON.stringify(config.get().ui.layout);
+    // with a pane already hidden, expanding and collapsing leaves it hidden
+    win.webContents.send('menu:command', 'toggle-term');
+    await sleep(300);
+    const hiddenTermRects = { pdf: await rectOf('pdf'), note: await rectOf('note') };
+    const savedHiddenTerm = JSON.stringify(config.get().ui.layout);
+    await js(`document.getElementById('note-expand').click()`);
+    await sleep(300);
+    const expandedWithHidden = await js(`getComputedStyle(document.getElementById('pdf-pane')).display === 'none' &&
+      Math.abs(document.getElementById('note-pane').getBoundingClientRect().width - document.getElementById('columns').clientWidth) < 2`);
+    await js(`document.getElementById('note-expand').click()`);
+    await sleep(300);
+    check('expand and collapse keep a hidden pane hidden', expandedWithHidden &&
+      JSON.stringify({ pdf: await rectOf('pdf'), note: await rectOf('note') }) === JSON.stringify(hiddenTermRects) &&
+      (await js(`document.getElementById('term-pane').classList.contains('minimized')`)) &&
+      JSON.stringify(config.get().ui.layout) === savedHiddenTerm, JSON.stringify(config.get().ui.layout));
+    // the saved arrangement, hidden pane included, is what a reload draws
+    win.webContents.reload();
+    await sleep(500);
+    await waitFor(`document.getElementById('pdf-frame')?.classList.contains('visible')`, 8000);
+    for (let i = 0; i < 40 && !(await viewerFrame()?.executeJavaScript(`!!document.querySelector('.textLayer span')`).catch(() => false)); i++) await sleep(150);
+    await sleep(300);
+    const reloadedHidden = { pdf: await rectOf('pdf'), note: await rectOf('note') };
+    check('a reload draws the saved layout with the hidden pane still hidden',
+      (await js(`document.getElementById('term-pane').classList.contains('minimized')`)) &&
+      JSON.stringify(reloadedHidden) === JSON.stringify(hiddenTermRects) && JSON.stringify(config.get().ui.layout) === savedHiddenTerm,
+      JSON.stringify({ hiddenTermRects, reloadedHidden }));
+    await js(`
+      (() => { window.__pdfLoads = 0;
+        document.getElementById('pdf-frame').addEventListener('load', () => window.__pdfLoads++); })()
+    `);
+    await showFromDock(['term']);
+    check('the hidden pane comes back in place after the reload', JSON.stringify({ pdf: await rectOf('pdf'), note: await rectOf('note'), term: await rectOf('term') }) ===
+      JSON.stringify(layoutBeforeExpand) && JSON.stringify(config.get().ui.layout) === savedBeforeExpand);
+    await js(`document.getElementById('note-expand').click()`);
+    await sleep(300);
+    const expanded = await rectOf('note');
+    const expandedState = await js(`({ cols: document.getElementById('columns').clientWidth,
+      term: getComputedStyle(document.getElementById('term-pane')).display, pageHidden: document.getElementById('page-controls').hidden })`);
+    check('expand shows the note alone', Math.abs(expanded.width - expandedState.cols) < 2 && expandedState.term === 'none' && expandedState.pageHidden,
+      JSON.stringify({ expanded, expandedState }));
+    await js(`document.getElementById('note-expand').click()`);
+    await sleep(300);
+    const layoutAfterExpand = { pdf: await rectOf('pdf'), note: await rectOf('note'), term: await rectOf('term') };
+    check('collapsing restores every pane in place', JSON.stringify(layoutAfterExpand) === JSON.stringify(layoutBeforeExpand) &&
+      JSON.stringify(config.get().ui.layout) === savedBeforeExpand && !(await js(`document.getElementById('page-controls').hidden`)),
+      JSON.stringify({ layoutBeforeExpand, layoutAfterExpand }));
+    check('layout changes keep the paper and terminal sessions', (await js(`window.__pdfLoads`)) === 0 && ptyStarts() === startsBeforeLayout &&
+      sessions.byContents(win.webContents).pty.isRunning(), `loads=${await js(`window.__pdfLoads`)} starts=${startsBeforeLayout}->${ptyStarts()}`);
+
+    win.webContents.send('menu:command', 'layout-stack');
+    await waitFor(`document.getElementById('note-pane').getBoundingClientRect().left === document.getElementById('term-pane').getBoundingClientRect().left`, 2000);
+    win.setContentSize(1024, 700);
+    await sleep(500);
+    const paperWidth = await js(`document.getElementById('pdf-pane').getBoundingClientRect().width`);
+    if (await js(`document.getElementById('app').classList.contains('sidebar-hidden')`)) await js(`document.getElementById('sidebar-toggle').click()`);
+    await sleep(200);
+    check('library drawer opens over the paper in a narrow window', await js(`!document.getElementById('app').classList.contains('sidebar-hidden') &&
+      document.body.classList.contains('drawer-overlay') &&
+      Math.abs(document.getElementById('pdf-pane').getBoundingClientRect().width - ${paperWidth}) < 1`),
+      `${paperWidth} -> ${await js(`document.getElementById('pdf-pane').getBoundingClientRect().width`)}`);
+    await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))`);
+    check('escape closes the drawer', await js(`document.getElementById('app').classList.contains('sidebar-hidden')`));
+    // Intent: the drawer also closes from inside the paper and from an
+    // empty search, a double-click still renames a row in it, and imports
+    // dragged over it can still land on its collections.
+    const drawerClosed = () => waitFor(`document.getElementById('app').classList.contains('sidebar-hidden')`, 1500);
+    const openDrawer = () => js(`document.getElementById('app').classList.contains('sidebar-hidden') && document.getElementById('sidebar-toggle').click()`);
+    await openDrawer();
+    await viewerFrame()?.executeJavaScript(`document.querySelector('.page').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`);
+    check('a click on the paper closes the drawer', await drawerClosed());
+    await openDrawer();
+    await viewerFrame()?.executeJavaScript(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))`);
+    check('escape on the paper closes the drawer', await drawerClosed());
+    await openDrawer();
+    await js(`(() => { const s = document.getElementById('paper-search'); s.focus();
+      s.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); })()`);
+    check('escape in an empty search closes the drawer', await drawerClosed());
+    await openDrawer();
+    await js(`(() => { const li = document.querySelector('#paper-list li.paper.selected');
+      li.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      li.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }));
+      li.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 })); })()`);
+    await sleep(700);
+    check('double-click renames a row in the drawer', await js(`!document.getElementById('app').classList.contains('sidebar-hidden') &&
+      !!document.querySelector('#paper-list input')`));
+    await js(`document.querySelector('#paper-list input')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    const dropLeft = await js(`(() => { const dt = new DataTransfer(); dt.items.add(new File(['%PDF'], 'x.pdf', { type: 'application/pdf' }));
+      window.dispatchEvent(new DragEvent('dragenter', { dataTransfer: dt, bubbles: true }));
+      const left = parseFloat(document.getElementById('drop-hint').style.getPropertyValue('--drop-hint-left'));
+      window.dispatchEvent(new DragEvent('dragend', { bubbles: true }));
+      return { left, sidebar: document.getElementById('sidebar').getBoundingClientRect().right }; })()`);
+    check('the import hint leaves the open drawer to its collections', dropLeft.left > 0 && Math.abs(dropLeft.left - dropLeft.sidebar) < 1, JSON.stringify(dropLeft));
+    await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))`);
+    await drawerClosed();
+    // 400 px is shorter than the panel's natural height, so only its bound keeps it inside
+    win.setContentSize(1024, 400);
+    await sleep(300);
+    await js(`document.getElementById('shortcuts-btn').click()`);
+    await sleep(200);
+    const panelFit = await js(`(() => {
+      const r = document.getElementById('shortcuts-panel').getBoundingClientRect();
+      const list = document.getElementById('shortcuts-list');
+      const last = list.lastElementChild;
+      list.scrollTop = list.scrollHeight;
+      const lr = last.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, h: innerHeight, lastBottom: lr.bottom };
+    })()`);
+    check('shortcut panel fits a short window, every row reachable',
+      panelFit.top >= 0 && panelFit.bottom <= panelFit.h && panelFit.lastBottom <= panelFit.bottom, JSON.stringify(panelFit));
+    await js(`document.getElementById('shortcuts-close').click()`);
+    win.setContentSize(1600, 1000);
+    await sleep(300);
 
     // 5d. Close-flush: an unsaved edit is written before the window would close
     await js(`
@@ -639,8 +1181,9 @@ async function run(win) {
     check('star marks the sidebar item',
       await js(`document.querySelector('#paper-list li.selected').classList.contains('starred')`));
     check('star visible without hover', (await js(
-      `getComputedStyle(document.querySelector('#paper-list li.selected .paper-star')).display`
-    )) === 'block');
+      `(() => { const st = getComputedStyle(document.querySelector('#paper-list li.selected .paper-star'));
+        return st.display !== 'none' && st.opacity === '1'; })()`
+    )) === true);
     check('star persisted to stars.json',
       JSON.parse(fs.readFileSync(starsFile, 'utf8')).includes('E2E Fetched Paper'));
     const starredHeader = `[...document.querySelectorAll('#paper-list li.collection-header')]
@@ -769,6 +1312,17 @@ async function run(win) {
       await wwait(`!!document.body.classList.contains('kind-workspace')`);
       check('workspace window has no paper pane',
         await wjs(`getComputedStyle(document.getElementById('pdf-pane')).display === 'none'`));
+      // Intent: the View menu's paper layouts leave the workspace's own layout alone.
+      await wjs(`(() => { const d = document.querySelector('#columns .vdivider'); d.focus();
+        d.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); })()`);
+      await sleep(200);
+      const wsLayout = JSON.stringify(config.uiFor('workspace').layout);
+      const wsRects = () => wjs(`JSON.stringify(['note', 'term'].map(id => document.getElementById(id + '-pane').getBoundingClientRect()))`);
+      const wsRectsBefore = await wsRects();
+      wsWin.webContents.send('menu:command', 'layout-columns');
+      await sleep(300);
+      check('paper layouts leave the workspace layout alone', (await wsRects()) === wsRectsBefore &&
+        JSON.stringify(config.uiFor('workspace').layout) === wsLayout, await wsRects());
       check('workspace sidebar shown by default',
         await wjs(`!document.getElementById('app').classList.contains('sidebar-hidden')`));
       check('workspace lists files', await wwait(`document.querySelectorAll('#paper-list li.doc').length >= 4`),
@@ -820,6 +1374,31 @@ async function run(win) {
       check('removed file leaves the tree', await wwait(`!document.querySelector('#paper-list li.doc[title="question.md"]')`));
       check('removed open file closes the pane', await wwait(`document.getElementById('note-editor').disabled`));
       check('workspace assistant running', wsSession.pty.isRunning());
+
+      // Intent: an assistant switch belongs to the window it was made
+      // in; the other window keeps its command through a reload.
+      const libSession = sessions.byContents(win.webContents);
+      const [libCmd, wsCmd] = [libSession.command, wsSession.command];
+      const wsName = await wjs(`document.getElementById('assistant-name').textContent`);
+      const [libBefore, wsBefore] = [libStarts(), startsIn(ws())];
+      await js(`document.getElementById('assistant-switch').click()`);
+      await js(`document.getElementById('assistant-confirm-yes').click()`);
+      await waitFor(`document.getElementById('term-status').textContent.trim() === 'Running'`, 4000);
+      await sleep(500);
+      const [libAfter, wsAfter] = [libStarts(), startsIn(ws())];
+      check('assistant switch restarts only its own window', libSession.command !== libCmd &&
+        libAfter.length === libBefore.length + 1 && !alive(libBefore.at(-1).pid) && alive(libAfter.at(-1).pid) &&
+        wsAfter.length === wsBefore.length && wsBefore.length > 0 && alive(wsBefore.at(-1).pid) &&
+        (await wjs(`document.getElementById('assistant-name').textContent`)) === wsName,
+      JSON.stringify({ libBefore, libAfter, wsBefore, wsAfter }));
+      wsWin.webContents.reload();
+      await sleep(500);
+      await wwait(`document.body.classList.contains('kind-workspace') && document.getElementById('term-status').textContent.trim() === 'Running'`, 8000);
+      check('the other window keeps its assistant through a reload', wsSession.command === wsCmd &&
+        (await wjs(`document.getElementById('assistant-name').textContent`)) === wsName, await wjs(`document.getElementById('assistant-name').textContent`));
+      await js(`document.getElementById('assistant-switch').click()`);
+      await js(`document.getElementById('assistant-confirm-yes').click()`);
+      await waitFor(`document.getElementById('term-status').textContent.trim() === 'Running'`, 4000);
       check('library window untouched by workspace state',
         JSON.parse(fs.readFileSync(path.join(lib(), '.papyr', 'state.json'), 'utf8')).currentDoc === null);
     }
@@ -838,7 +1417,6 @@ async function run(win) {
     config.setUi({
       collapsedCollections: originalUi.collapsedCollections ?? null,
       lastPaper: originalUi.lastPaper ?? null,
-      pdfDark: originalUi.pdfDark ?? null,
     });
     fs.rmSync(path.join(lib(), 'papers', 'e2e-collection'), { recursive: true, force: true });
     fs.rmSync(path.join(lib(), 'papers', 'e2e-renamed'), { recursive: true, force: true });

@@ -1,5 +1,36 @@
+/* Same palette as the app shell (styles.css); .papyr-dark arrives from the
+   app's one theme switch, so the paper and the panels always change together. */
 :root {
-  --papyr-bg: #241f1a;
+  --tray: #e9edea;
+  --writing: #fffefa;
+  --ink: #1d2725;
+  --mid: #57655f;
+  --line: #d7ddd9;
+  --hover: #e3e9e5;
+  --accent: #146452;
+  --on-accent: #ffffff;
+  --thumb: #c3ccc7;
+  --thumb-hover: #9eaaa4;
+  --page-shadow: 0 1px 2px rgba(29, 39, 37, 0.08), 0 4px 14px rgba(29, 39, 37, 0.07);
+  --pop-shadow: 0 10px 28px rgba(29, 39, 37, 0.16);
+  --hl: rgba(20, 100, 82, 0.22);
+  --hl-current: rgba(20, 100, 82, 0.45);
+  color-scheme: light;
+}
+:root.papyr-dark {
+  --tray: #121816;
+  --writing: #202826;
+  --ink: #e9eeeb;
+  --mid: #b0bfb9;
+  --line: #3a4743;
+  --hover: #2a3431;
+  --accent: #8ad6b9;
+  --on-accent: #0f1a16;
+  --thumb: #34403c;
+  --thumb-hover: #4c5a55;
+  --page-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 14px rgba(0, 0, 0, 0.3);
+  --pop-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -7,8 +38,9 @@
 html, body {
   margin: 0;
   height: 100%;
-  background: var(--papyr-bg);
+  background: var(--tray);
   overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 #viewerContainer {
@@ -18,87 +50,65 @@ html, body {
   outline: none;
 }
 
-::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar { width: 12px; height: 12px; }
 ::-webkit-scrollbar-thumb {
-  background: #3b332a;
-  border-radius: 5px;
-  border: 2px solid transparent;
+  background: var(--thumb);
+  border-radius: 6px;
+  border: 3px solid transparent;
   background-clip: content-box;
 }
-::-webkit-scrollbar-thumb:hover { background: #6d6153; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--thumb-hover); border: 3px solid transparent; background-clip: content-box; }
 ::-webkit-scrollbar-corner { background: transparent; }
 
-/* pages float on the app background — no borders, soft gaps */
+/* pages sit on the tray like sheets: a soft shadow, an even gap */
 .pdfViewer .page {
   border: none;
-  box-shadow: none;
-  margin: 4px auto;
+  margin: 12px auto;
   border-radius: 2px;
+  box-shadow: var(--page-shadow);
 }
 
-/* dark pages: invert only the page stack (canvas + text layer) */
+/* Dark pages: invert only the page stack (canvas + text layer); the filter is
+   applied once here and nowhere else, so light mode shows the PDF untouched. */
 .papyr-dark .pdfViewer .page {
   filter: invert(0.91) hue-rotate(180deg);
 }
 
-/* ---- find bar (⌘F): floats over the top-right of the page stack ---- */
-#findbar {
-  position: absolute;
-  top: 10px;
-  right: 22px;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 6px;
-  background: #2b2520;
-  border: 1px solid #3b332a;
-  border-radius: 10px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
-  font-family: ui-rounded, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  font-size: 12px;
-  color: #eadfcd;
-}
-#findbar[hidden] { display: none; }
-#find-input {
-  width: 200px;
-  background: #241f1a;
-  border: 1px solid #3b332a;
-  color: #eadfcd;
-  border-radius: 8px;
-  padding: 4px 8px;
-  font-size: 12px;
-  font-family: inherit;
-  outline: none;
-}
-#find-input:focus { border-color: #e0a370; }
-#find-input::placeholder { color: #a3937d; }
-#findbar.not-found #find-input { border-color: #cf9a90; }
-#find-count {
-  color: #a3937d;
-  min-width: 52px;
-  text-align: center;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-#findbar.not-found #find-count { color: #cf9a90; }
-#findbar button {
-  background: none;
-  border: none;
-  color: #a3937d;
-  font-size: 13px;
-  font-family: inherit;
-  cursor: pointer;
-  padding: 2px 7px;
-  border-radius: 7px;
-}
-#findbar button:hover { color: #eadfcd; background: #383028; }
-
-/* match highlights in the app's amber; the current match pops harder */
+/* match highlights in the accent; the current match is stronger */
 .textLayer .highlight {
-  --highlight-bg-color: rgba(224, 163, 112, 0.4);
-  --highlight-selected-bg-color: rgba(224, 120, 50, 0.7);
+  --highlight-bg-color: var(--hl);
+  --highlight-selected-bg-color: var(--hl-current);
 }
+
+/* ---- Quote chip: appears above a selection on the page ---- */
+#quote-chip {
+  position: fixed;
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px 0 9px;
+  border: none;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: var(--pop-shadow);
+  font: 500 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#quote-chip[hidden] { display: none; }
+#quote-chip svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#quote-chip:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
 /* ---- link peek: what a citation / ref points to, under the link ---- */
 #peek {
@@ -106,41 +116,48 @@ html, body {
   z-index: 11;
   width: max-content;
   max-width: min(440px, calc(100vw - 16px));
-  padding: 9px 11px 7px;
-  background: #2b2520;
-  border: 1px solid #3b332a;
+  max-height: calc(100vh - 16px);
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px 8px;
+  background: var(--writing);
+  border: 1px solid var(--line);
   border-radius: 10px;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
-  font-family: ui-rounded, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  font-size: 12.5px;
+  box-shadow: var(--pop-shadow);
+  font-size: 13px;
   line-height: 1.45;
-  color: #eadfcd;
+  color: var(--ink);
 }
 #peek[hidden] { display: none; }
 #peek-text {
   max-height: 180px;
+  min-height: 0;
+  flex: 0 1 auto;
   overflow: auto;
   user-select: text;
   overflow-wrap: anywhere;
 }
-#peek-text.dim { color: #a3937d; }
+#peek-text.dim { color: var(--mid); }
 #peek-foot {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-top: 5px;
-  font-size: 11px;
-  color: #a3937d;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--mid);
 }
 #peek-go {
   background: none;
   border: none;
-  color: #a3937d;
+  color: var(--accent);
   font: inherit;
+  font-weight: 500;
   cursor: pointer;
-  padding: 2px 7px;
-  margin-right: -5px;
-  border-radius: 7px;
+  padding: 4px 8px;
+  margin-right: -6px;
+  border-radius: 6px;
 }
-#peek-go:hover { color: #eadfcd; background: #383028; }
+#peek-go:hover { background: var(--hover); }
+#peek-go:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

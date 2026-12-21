@@ -31,6 +31,7 @@ function init(userDataDir) {
   }
   if (typeof config.workspacePath !== 'string') config.workspacePath = null;
   if (!config.workspaceUi || typeof config.workspaceUi !== 'object') config.workspaceUi = {};
+  migrateTheme();
   ensureLibrary();
   return config;
 }
@@ -106,9 +107,58 @@ const UI_KEYS = new Set([
   'lastPaper',
   'lastDoc',
   'collapsedCollections',
-  'pdfDark',
   'shortcuts',
 ]);
+
+// One light/dark theme for every window, the PDF pages included. Unset means
+// the starting theme; only a press of the theme button saves a choice.
+const THEMES = ['light', 'dark'];
+const INITIAL_THEME = 'light';
+
+// Earlier versions kept a per-window dark-pages switch (ui.pdfDark). A dark
+// choice there becomes the shared theme once; the old keys are then dropped
+// so no PDF-only override survives beside the theme.
+function migrateTheme() {
+  const uis = [config.ui, config.workspaceUi].filter((u) => u && typeof u === 'object' && !Array.isArray(u));
+  const hadDark = uis.some((u) => u.pdfDark === true);
+  const hadKey = uis.some((u) => 'pdfDark' in u);
+  if (!THEMES.includes(config.theme)) {
+    delete config.theme;
+    if (hadDark) config.theme = 'dark';
+  }
+  if (hadKey) {
+    for (const u of uis) delete u.pdfDark;
+    // The migrated theme already holds in memory; if the file cannot be
+    // written now, the next successful save carries the cleanup, and startup
+    // goes on as it did before the theme existed.
+    try {
+      save();
+    } catch (err) {
+      console.error('Could not save the migrated theme:', err.message);
+    }
+  }
+}
+
+function getTheme() {
+  return THEMES.includes(config.theme) ? config.theme : INITIAL_THEME;
+}
+
+// Throws when the choice cannot be written; the theme in memory is then left
+// as it was, so no window repaints to a choice that would not survive.
+function setTheme(theme) {
+  if (!THEMES.includes(theme)) return false;
+  const had = Object.prototype.hasOwnProperty.call(config, 'theme');
+  const before = config.theme;
+  config.theme = theme;
+  try {
+    save();
+  } catch (err) {
+    if (had) config.theme = before;
+    else delete config.theme;
+    throw err;
+  }
+  return true;
+}
 
 // UI state is kept per window kind: the library window and the workspace
 // window each remember their own layout, sidebar, last-open file.
@@ -148,4 +198,6 @@ function get() {
   return config;
 }
 
-module.exports = { init, get, setLibraryPath, setUi, uiFor, setWorkspacePath, setWorkspaceOpen, setAssistant, ASSISTANTS };
+module.exports = {
+  init, get, setLibraryPath, setUi, uiFor, setWorkspacePath, setWorkspaceOpen, setAssistant, getTheme, setTheme, ASSISTANTS,
+};

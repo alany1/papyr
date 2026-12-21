@@ -11,10 +11,12 @@ printf '# Alpha proposal\n\nfirst version\n' > "$WS/projects/alpha/proposal.md"
 printf -- '---\ndate: 2026-01-01\nproject: alpha\n---\nworked\n' > "$WS/projects/alpha/journal/2026-01-01.md"
 printf -- '---\ndate: 2026-01-01\n---\n## Projects\n- [alpha](../projects/alpha/journal/2026-01-01.md): worked\n' > "$WS/journal/2026-01-01.md"
 printf -- '---\ndate: 2026-01-02\n---\n## Projects\n' > "$WS/journal/2026-01-02.md"
+# an earlier version's dark-pages switch, which must become the shared theme
+printf '{"ui":{"pdfDark":true},"workspaceUi":{"pdfDark":false}}\n' > "$UD/config.json"
 OUT=${1:-/tmp/papyr-e2e-results.json}
 trap 'rm -rf "$UD" "$LIB" "$WS"' EXIT
 
-PAPYR_USER_DATA="$UD" PAPYR_LIBRARY="$LIB" PAPYR_WORKSPACE="$WS" PAPYR_E2E="$OUT" npx electron .
+SHELL="$(cd "$(dirname "$0")" && pwd)/e2e-shell.sh" PAPYR_E2E_PTY_LOG="$UD/pty.log" PAPYR_E2E_SEEDED_DARK=1 PAPYR_USER_DATA="$UD" PAPYR_LIBRARY="$LIB" PAPYR_WORKSPACE="$WS" PAPYR_E2E="$OUT" npx electron .
 code=$?
 if [ -f "$OUT" ]; then
   node -e "

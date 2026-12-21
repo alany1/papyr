@@ -14,6 +14,22 @@ protocol.registerSchemesAsPrivileged([
 
 // Load the test observers before startup so they catch even a brief activation.
 const e2e = process.env.PAPYR_E2E ? require('./e2e') : null;
+// The suite rewrites its config, library and workspace and types into its
+// terminal; only scripts/e2e.sh (npm test) gives it throwaway folders under
+// the temp folder and the stand-in shell, so refuse anything else before a
+// window or terminal starts.
+function e2eIsolated() {
+  const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
+  const tmp = real(require('os').tmpdir());
+  const inTmp = (p) => { const r = p && real(p); return !!(r && tmp && r.startsWith(tmp + path.sep)); };
+  const standIn = real(path.join(__dirname, '..', '..', 'scripts', 'e2e-shell.sh'));
+  return ['PAPYR_USER_DATA', 'PAPYR_LIBRARY', 'PAPYR_WORKSPACE'].every((k) => inTmp(process.env[k])) &&
+    !!process.env.PAPYR_E2E_PTY_LOG && !!standIn && real(process.env.SHELL || '') === standIn;
+}
+if (e2e && !e2eIsolated()) {
+  console.error('Run the end-to-end suite with npm test, which isolates its folders and terminal shell.');
+  process.exit(2);
+}
 if (e2e && process.platform === 'darwin') app.dock.hide();
 
 // Test isolation: point profile + library at temp dirs (see scripts/e2e.sh)
@@ -28,6 +44,25 @@ const ipc = require('./ipc');
 const sessions = require('./sessions');
 
 let quitting = false;
+
+// Window backgrounds behind the renderer, matching the top bar of each theme
+// (styles.css --top), so a resize or a new window never flashes the other one.
+const WINDOW_BG = { light: '#f8faf8', dark: '#1b2220' };
+
+function broadcastTheme(theme) {
+  for (const s of sessions.all()) {
+    if (s.win.isDestroyed()) continue;
+    s.win.setBackgroundColor(WINDOW_BG[theme]);
+    s.win.webContents.send('theme:changed', theme);
+  }
+}
+
+// Menu commands act on the window in front; hidden test windows are never
+// focused, so they fall back to the library window.
+function sendToFront(command) {
+  const win = BrowserWindow.getFocusedWindow() || sessions.byKind('library')?.win;
+  if (win && !win.isDestroyed()) win.webContents.send('menu:command', command);
+}
 
 const MIME = {
   '.pdf': 'application/pdf',
@@ -111,8 +146,9 @@ function createWindow(kind, folder) {
     width: 1600,
     height: 1000,
     title: kind === 'workspace' ? `Papyr — ${path.basename(folder)}` : 'Papyr',
-    backgroundColor: '#211c18',
+    backgroundColor: WINDOW_BG[config.getTheme()],
     titleBarStyle: 'hiddenInset',
+    trafficLightPosition: { x: 20, y: 20 }, // centered in the 52 px top bar
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload.js'),
       contextIsolation: true,
@@ -193,7 +229,7 @@ function createWindow(kind, folder) {
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   ipc.startWatching(session);
 
-  // Automated smoke test: PAPYR_E2E=results.json npm start (drives the library window)
+  // Automated smoke test: npm test (scripts/e2e.sh) drives the library window
   if (kind === 'library' && e2e) {
     win.webContents.once('did-finish-load', () => e2e.run(win));
   }
@@ -296,7 +332,19 @@ function buildMenu() {
     { role: 'editMenu' },
     {
       label: 'View',
-      submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'togglefullscreen' }],
+      submenu: [
+        { label: 'Stacked Layout', click: () => sendToFront('layout-stack') },
+        { label: 'Three-Column Layout', click: () => sendToFront('layout-columns') },
+        { type: 'separator' },
+        { label: 'Show or Hide Paper', click: () => sendToFront('toggle-pdf') },
+        { label: 'Show or Hide Note', click: () => sendToFront('toggle-note') },
+        { label: 'Show or Hide Terminal', click: () => sendToFront('toggle-term') },
+        { type: 'separator' },
+        { role: 'reload' },
+        { role: 'toggleDevTools' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
     },
     {
       label: 'Window',
@@ -314,13 +362,12 @@ function buildMenu() {
 }
 
 app.whenReady().then(() => {
-  // Force the Chromium PDF viewer's page surround to light gray: subtle in
-  // light mode, and it inverts to *dark* under the dark-pages filter. Our own
-  // UI uses a fixed palette, so this doesn't affect the app's look.
+  // The app draws both of its themes itself (styles.css), so the system
+  // appearance never decides a color; pin it so it can't leak in either.
   nativeTheme.themeSource = 'light';
   config.init(app.getPath('userData'));
   protocol.handle('papyr', handlePapyrRequest);
-  ipc.register({ openWorkspace, chooseWorkspace: chooseWorkspaceFolder });
+  ipc.register({ openWorkspace, chooseWorkspace: chooseWorkspaceFolder, onThemeChanged: broadcastTheme });
   buildMenu();
   createWindow('library', config.get().libraryPath);
   const cfg = config.get();

@@ -2,8 +2,82 @@ const TermPane = (() => {
   let term = null;
   let fitAddon = null;
   let restartArmed = false;
+  let running = false; // a session is up and taking input
   let assistant = 'claude';
   let assistants = ['claude'];
+  const listeners = [];
+
+  const NAMES = { claude: 'Claude Code', codex: 'Codex' };
+  const SHORT = { claude: 'Claude', codex: 'Codex' };
+  const nameOf = (a) => NAMES[a] || a;
+
+  // ANSI colors per theme. Assistant CLIs print in white and grey too, so on
+  // the light surface "white" is a readable mid tone rather than true white.
+  const PALETTES = {
+    light: {
+      background: '#f2f6f3',
+      foreground: '#1d2725',
+      cursor: '#146452',
+      cursorAccent: '#f2f6f3',
+      selectionBackground: 'rgba(20, 100, 82, 0.22)',
+      black: '#1d2725',
+      red: '#b3261e',
+      green: '#146452',
+      yellow: '#7a5600',
+      blue: '#1f5fa8',
+      magenta: '#8a3c8f',
+      cyan: '#0f6a73',
+      white: '#57655f',
+      brightBlack: '#57655f',
+      brightRed: '#c4372d',
+      brightGreen: '#1b7660',
+      brightYellow: '#8a6400',
+      brightBlue: '#2b69bd',
+      brightMagenta: '#9a4a9f',
+      brightCyan: '#137883',
+      brightWhite: '#3b4744',
+    },
+    dark: {
+      background: '#19211f',
+      foreground: '#e9eeeb',
+      cursor: '#8ad6b9',
+      cursorAccent: '#19211f',
+      selectionBackground: 'rgba(138, 214, 185, 0.28)',
+      black: '#3a4743',
+      red: '#f09a8e',
+      green: '#8ad6b9',
+      yellow: '#e6c97a',
+      blue: '#93b8e6',
+      magenta: '#d3a6d6',
+      cyan: '#86cfd6',
+      white: '#e9eeeb',
+      brightBlack: '#859990',
+      brightRed: '#f5b2a8',
+      brightGreen: '#a9e6cd',
+      brightYellow: '#f0dc9e',
+      brightBlue: '#b3cff0',
+      brightMagenta: '#e2c0e4',
+      brightCyan: '#a7e0e5',
+      brightWhite: '#ffffff',
+    },
+  };
+
+  const statusEl = () => document.getElementById('term-status');
+  const restartBtn = () => document.getElementById('term-restart');
+  const confirmEl = () => document.getElementById('assistant-confirm');
+
+  // What the header says about the session: running, or why it is not.
+  let downWord = 'Exited';
+  function setStatus(isRunning, text, word = 'Exited') {
+    running = isRunning;
+    downWord = word;
+    const el = statusEl();
+    el.classList.toggle('running', isRunning);
+    el.classList.toggle('exited', !isRunning);
+    el.textContent = text;
+    el.title = text;
+    restartBtn().hidden = isRunning;
+  }
 
   function fit() {
     if (!fitAddon) return;
@@ -13,74 +87,100 @@ const TermPane = (() => {
     window.papyr.term.resize({ cols: term.cols, rows: term.rows });
   }
 
+  // A launch that fails leaves the session down with Restart offered, so
+  // nothing (a quote included) is sent to a session that is not there.
   async function start() {
+    running = false;
     fitAddon.fit();
-    await window.papyr.term.start({ cols: term.cols, rows: term.rows });
+    try {
+      await window.papyr.term.start({ cols: term.cols, rows: term.rows });
+    } catch (err) {
+      const why = String((err && err.message) || err).replace(/^Error invoking remote method '[^']+': /, '');
+      term.write(`\r\n\x1b[2m[${nameOf(assistant)} could not start: ${why} — press Restart to try again]\x1b[0m\r\n`);
+      setStatus(false, 'Could not start', 'Not started');
+      return;
+    }
+    setStatus(true, 'Running');
   }
 
-  // Kill any running session and start a fresh one (used after a library change).
+  // Kill any running session and start a fresh one (after a library change,
+  // an assistant switch, or the Restart button).
   async function restart() {
     restartArmed = false;
+    running = false;
     await window.papyr.term.kill?.();
     term.reset();
     await start();
   }
 
   // Switch to the next assistant CLI; the current session is killed and a
-  // fresh one starts in its place.
+  // fresh one starts in its place. Only runs after the header's confirmation.
   async function switchAssistant() {
     const next = assistants[(assistants.indexOf(assistant) + 1) % assistants.length];
     const result = await window.papyr.setAssistant(next);
     if (!result.ok) return;
     assistant = result.assistant;
-    updateSwitchButton();
+    updateNames();
     await restart();
     term.focus();
   }
 
-  function updateSwitchButton() {
-    document.getElementById('assistant-switch').textContent = assistant;
+  function nextAssistant() {
+    return assistants[(assistants.indexOf(assistant) + 1) % assistants.length];
+  }
+
+  function setConfirmOpen(open) {
+    if (assistants.length < 2) return;
+    confirmEl().hidden = !open;
+    document.getElementById('assistant-switch').setAttribute('aria-expanded', String(open));
+    if (open) {
+      document.getElementById('assistant-confirm-text').textContent =
+        `Switching to ${nameOf(nextAssistant())} restarts this session.`;
+      document.getElementById('assistant-confirm-no').focus();
+    }
+    fit();
+  }
+
+  function updateNames() {
+    document.getElementById('assistant-name').textContent = nameOf(assistant);
+    document.getElementById('assistant-switch').title =
+      assistants.length > 1 ? `Switch to ${nameOf(nextAssistant())} (restarts the session)` : nameOf(assistant);
+    for (const fn of listeners) fn(SHORT[assistant] || assistant);
+  }
+
+  function setTheme(theme) {
+    if (term) term.options.theme = PALETTES[theme] || PALETTES.light;
   }
 
   function init(cfg) {
     if (cfg && cfg.assistant) assistant = cfg.assistant;
     if (cfg && Array.isArray(cfg.assistants) && cfg.assistants.length) assistants = cfg.assistants;
-    updateSwitchButton();
-    document.getElementById('assistant-switch').addEventListener('click', () => {
+    if (cfg && cfg.folder) setFolder(cfg.folder);
+    updateNames();
+    document.getElementById('assistant-switch').addEventListener('click', () => setConfirmOpen(confirmEl().hidden));
+    document.getElementById('assistant-confirm-no').addEventListener('click', () => setConfirmOpen(false));
+    document.getElementById('assistant-confirm-yes').addEventListener('click', () => {
+      setConfirmOpen(false);
       switchAssistant().catch(console.error);
+    });
+    confirmEl().addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setConfirmOpen(false);
+      }
+    });
+    restartBtn().addEventListener('click', () => {
+      restart().then(() => term.focus()).catch(console.error);
     });
 
     term = new Terminal({
-      fontSize: 12.5,
+      fontSize: 14,
       fontFamily: '"SF Mono", Menlo, Monaco, monospace',
-      lineHeight: 1.15,
+      lineHeight: 1.2,
       scrollback: 5000,
       macOptionIsMeta: true,
       cursorBlink: true,
-      // warm lofi palette to match the app chrome
-      theme: {
-        background: '#241f1a',
-        foreground: '#eadfcd',
-        cursor: '#e0a370',
-        cursorAccent: '#241f1a',
-        selectionBackground: 'rgba(224, 163, 112, 0.25)',
-        black: '#3b332a',
-        red: '#d98177',
-        green: '#a8b87c',
-        yellow: '#e0c07c',
-        blue: '#9db1c7',
-        magenta: '#c39ab4',
-        cyan: '#93bfb4',
-        white: '#eadfcd',
-        brightBlack: '#6d6153',
-        brightRed: '#e89d94',
-        brightGreen: '#bccf90',
-        brightYellow: '#efd396',
-        brightBlue: '#b5c8de',
-        brightMagenta: '#d7b2c9',
-        brightCyan: '#abd6cb',
-        brightWhite: '#f6eee0',
-      },
+      theme: PALETTES[(cfg && cfg.theme) || 'light'] || PALETTES.light,
     });
     fitAddon = new FitAddon.FitAddon();
     term.loadAddon(fitAddon);
@@ -112,8 +212,9 @@ const TermPane = (() => {
 
     window.papyr.term.onData((data) => term.write(data));
     window.papyr.term.onExit(({ exitCode }) => {
-      term.write(`\r\n\x1b[2m[${assistant} exited (code ${exitCode}) — press any key to restart]\x1b[0m\r\n`);
+      term.write(`\r\n\x1b[2m[${nameOf(assistant)} exited (code ${exitCode}) — press any key or Restart to start it again]\x1b[0m\r\n`);
       restartArmed = true;
+      setStatus(false, `Exited (code ${exitCode})`);
     });
 
     new ResizeObserver(() => fit()).observe(document.getElementById('term-pane'));
@@ -125,10 +226,34 @@ const TermPane = (() => {
     term?.focus();
   }
 
-  // Insert text into the assistant's input line (single line, as if typed)
+  // Type text into the assistant's input line, never pressing a key: control
+  // characters (Enter, Escape sequences) become spaces, so inserted text can
+  // neither submit the prompt nor drive the program. False when no session is
+  // running to take it.
   function insert(text) {
-    window.papyr.term.input(text);
+    if (restartArmed || !running) return false;
+    window.papyr.term.input(String(text).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' '));
+    return true;
   }
 
-  return { init, restart, fit, focus, insert };
+  // Ask for a restart: the session ended, so what was meant for it waits.
+  function promptRestart(what) {
+    statusEl().textContent = statusEl().title = `${downWord} — restart to ${what}`;
+    restartBtn().hidden = false;
+    restartBtn().focus();
+  }
+
+  function setFolder(folder) {
+    const route = document.getElementById('term-route');
+    route.textContent = folder.split(/[\\/]/).filter(Boolean).pop() || folder;
+    route.title = `Runs in ${folder}`;
+  }
+
+  // Called with the assistant's short name now and after every switch.
+  function onAssistantChange(fn) {
+    listeners.push(fn);
+    fn(SHORT[assistant] || assistant);
+  }
+
+  return { init, restart, fit, focus, insert, promptRestart, setFolder, setTheme, onAssistantChange };
 })();

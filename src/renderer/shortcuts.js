@@ -60,6 +60,11 @@ const Shortcuts = (() => {
     actions.push({ id, label, combo, handler, fixed: !!opts.fixed });
   }
 
+  const CONTROLS =
+    'button, a[href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"]), [role="button"], [role="separator"], [role="option"]';
+  // The terminal takes Tab itself (completion), so it is not a control here.
+  const onControl = (el) => !!(el && el.closest && el.closest(CONTROLS) && !el.closest('.xterm'));
+
   function init(saved, changed) {
     overrides = saved && typeof saved === 'object' ? { ...saved } : {};
     onChange = changed;
@@ -68,6 +73,9 @@ const Shortcuts = (() => {
       if (capturing) return; // the capture listener owns the keyboard
       const combo = eventCombo(ev);
       if (!combo) return;
+      // Tab on a control is how the keyboard moves between controls, so a bare
+      // Tab binding gives way there.
+      if (/^(Shift\+)?Tab$/.test(combo) && onControl(ev.target)) return;
       if (trigger(combo)) ev.preventDefault();
     });
 
@@ -102,7 +110,7 @@ const Shortcuts = (() => {
       const li = document.createElement('li');
       const label = document.createElement('span');
       label.className = 'sc-label';
-      label.textContent = a.label;
+      label.textContent = a.label[0].toUpperCase() + a.label.slice(1);
       li.appendChild(label);
 
       const note = document.createElement('span');
@@ -117,9 +125,10 @@ const Shortcuts = (() => {
       } else {
         if (a.id in overrides) {
           const reset = document.createElement('button');
-          reset.className = 'sc-reset';
+          reset.className = 'sc-reset icon-btn';
           reset.title = a.combo ? `Reset to ${display(a.combo)}` : 'Reset (unbound by default)';
-          reset.textContent = '↺';
+          reset.setAttribute('aria-label', reset.title);
+          reset.appendChild(Icons.el('restart'));
           reset.addEventListener('click', () => {
             setOverride(a.id, null);
             renderList();
@@ -178,6 +187,8 @@ const Shortcuts = (() => {
   function setOpen(open) {
     if (open) renderList();
     overlay().hidden = !open;
+    document.getElementById('shortcuts-btn').setAttribute('aria-pressed', String(open));
+    if (open) document.getElementById('shortcuts-close').focus();
   }
 
   function initPanel() {
@@ -186,10 +197,14 @@ const Shortcuts = (() => {
     overlay().addEventListener('click', (e) => {
       if (e.target === overlay()) setOpen(false);
     });
+    // Capture phase: the panel is on top, so its Escape closes only the panel.
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !capturing && !overlay().hidden) setOpen(false);
-    });
+      if (e.key === 'Escape' && !capturing && !overlay().hidden) {
+        e.preventDefault();
+        setOpen(false);
+      }
+    }, true);
   }
 
-  return { init, add, comboFor, displayFor, trigger };
+  return { init, add, comboFor, displayFor, trigger, isOpen: () => !overlay().hidden };
 })();

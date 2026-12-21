@@ -61,15 +61,32 @@ const Sidebar = (() => {
     return terms.every((t) => hay.includes(t));
   }
 
-  function paperItem(paper) {
+  // A row: file icon, a title clamped to two lines, then star and delete.
+  // Only the row in the paper's own group is filled when selected; its alias
+  // under Starred is marked instead, unless the own row is folded or filtered away.
+  function paperItem(paper, { alias = false, ownRowShown = true } = {}) {
     rendered.push(paper);
     const li = document.createElement('li');
     li.className = 'paper';
-    li.textContent = paper.base;
     li.title = paper.relPath;
     li.draggable = true;
-    if (paper.relPath === selectedRelPath) li.classList.add('selected');
-    li.addEventListener('click', () => handlers.onSelect(paper));
+    li.tabIndex = 0;
+    if (paper.relPath === selectedRelPath) {
+      li.classList.add(alias && ownRowShown ? 'current-alias' : 'selected');
+      li.setAttribute('aria-current', 'true');
+    }
+    li.appendChild(Icons.el('file'));
+    const label = document.createElement('span');
+    label.className = 'label';
+    label.textContent = paper.base;
+    li.appendChild(label);
+    li.addEventListener('click', (e) => handlers.onSelect(paper, e));
+    li.addEventListener('keydown', (e) => {
+      if (e.target === li && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        handlers.onSelect(paper);
+      }
+    });
     li.addEventListener('dragstart', (e) => {
       e.dataTransfer.setData('text/plain', paper.relPath);
       e.dataTransfer.effectAllowed = 'move';
@@ -78,33 +95,39 @@ const Sidebar = (() => {
       e.stopPropagation();
       startRenameInput(li, paper.base, (name) => handlers.onRenamePaper(paper, name));
     });
-    // the glyphs come from CSS content so li.textContent stays the bare name
     if (paper.starred) li.classList.add('starred');
+    const actions = document.createElement('span');
+    actions.className = 'row-actions';
     const star = document.createElement('button');
-    star.className = 'paper-star';
+    star.className = 'paper-star icon-btn';
     star.title = paper.starred ? 'Unstar' : 'Star — mark to read';
+    star.setAttribute('aria-label', star.title);
+    star.setAttribute('aria-pressed', String(!!paper.starred));
+    star.appendChild(Icons.el('star'));
     star.addEventListener('click', (e) => {
       e.stopPropagation();
       handlers.onToggleStar(paper);
     });
     star.addEventListener('dblclick', (e) => e.stopPropagation());
-    li.appendChild(star);
     const del = document.createElement('button');
-    del.className = 'paper-delete';
+    del.className = 'paper-delete icon-btn';
     del.title = 'Move paper and its note to the Trash';
+    del.setAttribute('aria-label', del.title);
+    del.appendChild(Icons.el('trash'));
     del.addEventListener('click', (e) => {
       e.stopPropagation();
       handlers.onDelete(paper);
     });
     del.addEventListener('dblclick', (e) => e.stopPropagation());
-    li.appendChild(del);
+    actions.append(star, del);
+    li.appendChild(actions);
     makeDropTarget(li, paper.collection); // dropping on a paper files it into that paper's group
     return li;
   }
 
   function startRenameInput(li, initialValue, commit) {
     const input = document.createElement('input');
-    input.className = 'rename-input';
+    input.className = 'rename-input field';
     input.value = initialValue;
     li.draggable = false;
     li.textContent = '';
@@ -133,16 +156,24 @@ const Sidebar = (() => {
   function groupHeader(label, collection, count) {
     const li = document.createElement('li');
     li.className = 'collection-header';
-    const chev = document.createElement('span');
-    chev.className = 'chev';
-    chev.textContent = collapsed.has(collection) ? '▸' : '▾';
+    li.tabIndex = 0;
+    li.classList.toggle('collapsed', collapsed.has(collection));
+    li.setAttribute('aria-expanded', String(!collapsed.has(collection)));
     const name = document.createElement('span');
     name.className = 'name';
     name.textContent = label;
     const badge = document.createElement('span');
     badge.className = 'count';
     badge.textContent = count;
-    li.append(chev, name, badge);
+    li.append(Icons.el('chevDown', 'chev'));
+    if (collection === STARRED) li.append(Icons.el('star', 'group-star'));
+    li.append(name, badge);
+    li.addEventListener('keydown', (e) => {
+      if (e.target === li && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        handlers.onToggleCollapse(collection);
+      }
+    });
     if (collection === STARRED) makeStarDropTarget(li);
     else makeDropTarget(li, collection);
     let clickTimer = null;
@@ -172,14 +203,19 @@ const Sidebar = (() => {
     // shown only while something is starred. Items are the same papers, so
     // selection/star/delete behave identically in either place.
     const starred = shown.filter((p) => p.starred);
+    const rootPapers = shown.filter((p) => p.collection === '');
+    const grouped = collections.length > 0 || starred.length > 0;
+    // Is a paper's own row (outside Starred) on screen right now?
+    const ownRowShown = (p) => (p.collection === '' && !grouped) || isOpen(p.collection);
     if (starred.length > 0) {
       const header = groupHeader('Starred', STARRED, starred.length);
       header.classList.add('starred-header');
       listEl.appendChild(header);
-      if (isOpen(STARRED)) for (const paper of starred) listEl.appendChild(paperItem(paper));
+      if (isOpen(STARRED)) {
+        for (const paper of starred) listEl.appendChild(paperItem(paper, { alias: true, ownRowShown: ownRowShown(paper) }));
+      }
     }
-    const rootPapers = shown.filter((p) => p.collection === '');
-    if (collections.length > 0 || starred.length > 0) {
+    if (grouped) {
       if (!filtering || rootPapers.length > 0) {
         listEl.appendChild(groupHeader('Papers', '', rootPapers.length));
         if (isOpen('')) for (const paper of rootPapers) listEl.appendChild(paperItem(paper));
@@ -196,7 +232,7 @@ const Sidebar = (() => {
     if (filtering && shown.length === 0) {
       const li = document.createElement('li');
       li.className = 'no-results';
-      li.textContent = 'no papers match';
+      li.textContent = 'No papers match';
       listEl.appendChild(li);
     }
   }
@@ -232,24 +268,28 @@ const Sidebar = (() => {
     render();
   }
 
+  const folderName = (p) => p.split(/[\\/]/).filter(Boolean).pop() || p;
+
   function setLibraryPath(libraryPath) {
-    footerEl.textContent = libraryPath;
+    footerEl.textContent = folderName(libraryPath);
+    footerEl.dataset.name = folderName(libraryPath);
     footerEl.title = libraryPath;
     dirHintEl.textContent = `${libraryPath}/papers`;
   }
 
   // Transient status/error line at the bottom of the sidebar.
   function flashFooter(message) {
-    const original = footerEl.title;
     footerEl.textContent = message;
+    footerEl.classList.add('flash');
     clearTimeout(footerTimer);
     footerTimer = setTimeout(() => {
-      footerEl.textContent = original;
+      footerEl.textContent = footerEl.dataset.name || '';
+      footerEl.classList.remove('flash');
     }, 4000);
   }
 
   function startNewCollection() {
-    newBtn.hidden = true;
+    newBtn.disabled = true;
     newInput.hidden = false;
     newInput.value = '';
     newInput.focus();
@@ -258,7 +298,7 @@ const Sidebar = (() => {
   function endNewCollection(commit) {
     const name = newInput.value.trim();
     newInput.hidden = true;
-    newBtn.hidden = false;
+    newBtn.disabled = false;
     if (commit && name) handlers.onCreateCollection(name);
   }
 
@@ -280,8 +320,10 @@ const Sidebar = (() => {
         e.preventDefault();
         if (rendered.length > 0) handlers.onSelect(rendered[0]);
       } else if (e.key === 'Escape') {
-        e.stopPropagation();
+        // A first Escape clears the search; on an empty one it goes on to
+        // close the drawer.
         if (searchEl.value) {
+          e.stopPropagation();
           searchEl.value = '';
           query = '';
           render();
@@ -292,5 +334,9 @@ const Sidebar = (() => {
     });
   }
 
-  return { init, setData, setSelected, setLibraryPath, setCollapsed, groupKeys, focusSearch, refresh: () => render(), flashFooter };
+  const count = () => papers.length;
+
+  return {
+    init, setData, setSelected, setLibraryPath, setCollapsed, groupKeys, focusSearch, refresh: () => render(), flashFooter, count,
+  };
 })();
