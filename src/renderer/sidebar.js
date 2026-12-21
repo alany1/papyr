@@ -152,7 +152,7 @@ const Sidebar = (() => {
     input.addEventListener('blur', () => finish(false));
   }
 
-  // Click folds/unfolds a group; double-click renames it (except the root group).
+  // Click folds/unfolds a group; double-click renames it (except Starred and the root group).
   function groupHeader(label, collection, count) {
     const li = document.createElement('li');
     li.className = 'collection-header';
@@ -176,17 +176,21 @@ const Sidebar = (() => {
     });
     if (collection === STARRED) makeStarDropTarget(li);
     else makeDropTarget(li, collection);
-    let clickTimer = null;
-    li.addEventListener('click', () => {
-      clearTimeout(clickTimer);
-      clickTimer = setTimeout(() => handlers.onToggleCollapse(collection), 200);
+    // Fold on the first click, never waiting to see whether a second follows:
+    // a 200 ms wait here made every fold feel slow. A double-click's second
+    // click (detail 2) instead undoes that fold and opens the rename box.
+    // Folding rebuilds the list, so the rename goes on the header that replaced
+    // this one, and the browser's own dblclick (sent to this detached header)
+    // is not used.
+    const renamable = collection !== '' && collection !== STARRED;
+    li.dataset.collection = collection;
+    li.addEventListener('click', (e) => {
+      handlers.onToggleCollapse(collection);
+      if (!renamable || e.detail !== 2) return;
+      const header = [...listEl.querySelectorAll('li.collection-header')]
+        .find((h) => h.dataset.collection === collection);
+      if (header) startRenameInput(header, collection, (name) => handlers.onRenameCollection(collection, name));
     });
-    if (collection !== '' && collection !== STARRED) {
-      li.addEventListener('dblclick', () => {
-        clearTimeout(clickTimer);
-        startRenameInput(li, collection, (name) => handlers.onRenameCollection(collection, name));
-      });
-    }
     return li;
   }
 
