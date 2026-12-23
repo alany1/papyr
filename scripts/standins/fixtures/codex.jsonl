@@ -1,0 +1,502 @@
+{"d":"in","m":{"id":1,"method":"initialize","params":{}}}
+{"d":"out","m":{"id":1,"result":{"userAgent":"codex/0.179.0"}}}
+{"d":"in","m":{"method":"initialized"}}
+{"d":"in","m":{"id":2,"method":"account/read","params":{}}}
+{"d":"out","m":{"id":2,"result":{"account":{"type":"chatgpt","email":"user@example.com","planType":"plus"},"requiresOpenaiAuth":true}}}
+{"d":"in","m":{"id":3,"method":"thread/start","params":{}}}
+{"d":"out","m":{"id":3,"result":{"thread":{"id":"0199a213-0000-7000-8000-000000000001","cwd":"/tmp/papyr-fixture"},"model":"codex-model","approvalPolicy":"on-request","cwd":"/tmp/papyr-fixture"}}}
+{"d":"in","m":{"id":4,"method":"skills/list","params":{}}}
+{"d":"out","m":{"id":4,"result":{"data":[{"cwd":"/tmp/papyr-fixture","skills":[],"errors":[]}]}}}
+{"d":"in","m":{"id":5,"method":"turn/start","params":{}}}
+{"d":"out","m":{"id":5,"result":{"turn":{"id":"t1","status":"inProgress","items":[]}}}}
+{"d":"out","m":{"method":"turn/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turn":{"id":"t1","status":"inProgress","items":[]}}}}
+{"d":"out","m":{"method":"item/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","item":{"type":"commandExecution","id":"c1","command":"/bin/zsh -lc 'cat paper.md'","cwd":"/tmp/papyr-fixture","status":"inProgress"}}}}
+{"d":"out","m":{"method":"item/completed","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","item":{"type":"commandExecution","id":"c1","command":"/bin/zsh -lc 'cat paper.md'","cwd":"/tmp/papyr-fixture","status":"completed","exitCode":0}}}}
+{"d":"out","m":{"method":"item/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","item":{"type":"agentMessage","id":"m1","text":""}}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"The "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"loss "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"is "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"the "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"mean "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"squared "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"error "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"on "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"masked "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"patches:\n\n"}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"$$L "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"= "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"\\frac{1}{|M|}\\sum_{i\\in "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"M} "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"(x_i "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"- "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"\\hat{x}_i)^2$$\n\n"}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"Only "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"hidden "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"patches "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"count, "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"so "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"the "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"model "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"has "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"to "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"reconstruct "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"them."}}}
+{"d":"out","m":{"method":"item/completed","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","item":{"type":"agentMessage","id":"m1","text":"The loss is the mean squared error on masked patches:\n\n$$L = \\frac{1}{|M|}\\sum_{i\\in M} (x_i - \\hat{x}_i)^2$$\n\nOnly hidden patches count, so the model has to reconstruct them."}}}}
+{"d":"out","m":{"method":"turn/completed","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turn":{"id":"t1","status":"completed","items":[],"error":null}}}}
+{"d":"in","m":{"id":6,"method":"turn/start","params":{}}}
+{"d":"out","m":{"id":6,"result":{"turn":{"id":"t2","status":"inProgress","items":[]}}}}
+{"d":"out","m":{"method":"turn/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turn":{"id":"t2","status":"inProgress","items":[]}}}}
+{"d":"out","m":{"method":"item/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t2","item":{"type":"fileChange","id":"f6","changes":[{"path":"/tmp/papyr-fixture/summary.md","kind":{"type":"add"},"diff":"line\n"}],"status":"inProgress"}}}}
+{"d":"out","m":{"id":60,"method":"item/fileChange/requestApproval","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t2","itemId":"f6","reason":null}}}
+{"d":"in","m":{"id":60,"result":{"decision":"accept"}}}
+{"d":"out","m":{"method":"serverRequest/resolved","params":{"threadId":"0199a213-0000-7000-8000-000000000001","requestId":60}}}
+{"d":"out","m":{"method":"item/completed","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t2","item":{"type":"fileChange","id":"f6","changes":[{"path":"/tmp/papyr-fixture/summary.md","kind":{"type":"add"},"diff":"line\n"}],"status":"completed"}}}}
+{"d":"out","m":{"method":"item/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t2","item":{"type":"agentMessage","id":"m6","text":""}}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t2","itemId":"m6","delta":"Added "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t2","itemId":"m6","delta":"`summary.md`."}}}
+{"d":"out","m":{"method":"item/completed","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t2","item":{"type":"agentMessage","id":"m6","text":"Added `summary.md`."}}}}
+{"d":"out","m":{"method":"turn/completed","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turn":{"id":"t2","status":"completed","items":[],"error":null}}}}
+{"d":"in","m":{"id":7,"method":"turn/start","params":{}}}
+{"d":"out","m":{"id":7,"result":{"turn":{"id":"t3","status":"inProgress","items":[]}}}}
+{"d":"out","m":{"method":"turn/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turn":{"id":"t3","status":"inProgress","items":[]}}}}
+{"d":"out","m":{"method":"item/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t3","item":{"type":"fileChange","id":"f7","changes":[{"path":"/tmp/papyr-fixture/extra.md","kind":{"type":"add"},"diff":"line\n"}],"status":"inProgress"}}}}
+{"d":"out","m":{"id":70,"method":"item/fileChange/requestApproval","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t3","itemId":"f7","reason":null}}}
+{"d":"in","m":{"id":70,"result":{"decision":"decline"}}}
+{"d":"out","m":{"method":"serverRequest/resolved","params":{"threadId":"0199a213-0000-7000-8000-000000000001","requestId":70}}}
+{"d":"out","m":{"method":"item/completed","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t3","item":{"type":"fileChange","id":"f7","changes":[{"path":"/tmp/papyr-fixture/extra.md","kind":{"type":"add"},"diff":"line\n"}],"status":"declined"}}}}
+{"d":"out","m":{"method":"item/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t3","item":{"type":"agentMessage","id":"m7","text":""}}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t3","itemId":"m7","delta":"Okay, "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t3","itemId":"m7","delta":"I "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t3","itemId":"m7","delta":"did "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t3","itemId":"m7","delta":"not "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t3","itemId":"m7","delta":"create "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t3","itemId":"m7","delta":"`extra.md`."}}}
+{"d":"out","m":{"method":"item/completed","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t3","item":{"type":"agentMessage","id":"m7","text":"Okay, I did not create `extra.md`."}}}}
+{"d":"out","m":{"method":"turn/completed","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turn":{"id":"t3","status":"completed","items":[],"error":null}}}}
+{"d":"in","m":{"id":8,"method":"turn/start","params":{}}}
+{"d":"out","m":{"id":8,"result":{"turn":{"id":"t4","status":"inProgress","items":[]}}}}
+{"d":"out","m":{"method":"turn/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turn":{"id":"t4","status":"inProgress","items":[]}}}}
+{"d":"out","m":{"method":"item/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","item":{"type":"agentMessage","id":"m8","text":""}}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"Images "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"and "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"text "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"carry "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"information "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"very "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t4","itemId":"m8","delta":"differently. "}}}
+{"d":"in","m":{"id":9,"method":"turn/interrupt","params":{}}}
+{"d":"out","m":{"id":9,"result":{}}}
+{"d":"out","m":{"method":"turn/completed","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turn":{"id":"t4","status":"interrupted","items":[],"error":null}}}}

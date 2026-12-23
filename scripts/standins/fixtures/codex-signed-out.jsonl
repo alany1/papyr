@@ -1,0 +1,5 @@
+{"d":"in","m":{"id":1,"method":"initialize","params":{}}}
+{"d":"out","m":{"id":1,"result":{"userAgent":"codex/0.179.0"}}}
+{"d":"in","m":{"method":"initialized"}}
+{"d":"in","m":{"id":2,"method":"account/read","params":{}}}
+{"d":"out","m":{"id":2,"result":{"account":null,"requiresOpenaiAuth":true}}}
