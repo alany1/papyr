@@ -355,7 +355,7 @@ function register(h) {
       if (handoff && s.lastView === 'terminal') {
         // No chat took over from the last terminal (a quick reversal): its
         // conversation goes on, and its work keeps counting from its start.
-        resume = s.terminalResumed || null;
+        resume = s.pty.openSession() || s.terminalResumed || null;
         since = s.terminalSince;
       } else if (handoff) {
         // The session the chat last reported, chosen after any earlier step;
@@ -380,17 +380,18 @@ function register(h) {
         cwd: config.folderKey(s.folder),
         command: commandOf(s),
         resume,
+        pick: Boolean(size && size.pick),
       });
     });
   });
 
-  // Coming back from the terminal (resume 'latest') picks up the folder's
-  // newest session if the terminal touched one, else the session it was
-  // handed; an older conversation in the folder is never revived. Otherwise
-  // the chat starts fresh, or ('last', 'trusted') goes on with the
-  // conversation it is on: the session it reported, else the one its last
-  // start was handed (held through the trust prompt, Restart and a start cut
-  // short).
+  // Coming back from the terminal (resume 'latest') picks up the session the
+  // terminal said it has open, else the folder's newest if the terminal
+  // touched one, else the one it was handed; an older conversation nobody
+  // picked is never revived. Otherwise the chat starts fresh, or ('last',
+  // 'trusted') goes on with the conversation it is on: the session it
+  // reported, else the one its last start was handed (held through the trust
+  // prompt, Restart and a start cut short).
   ipcMain.handle('chat:start', (e, opts) => {
     const s = S(e);
     const want = opts && opts.resume;
@@ -403,7 +404,7 @@ function register(h) {
       // 'latest' when the terminal never got to start (a quick reversal) is
       // the chat's own session again.
       const fromTerminal = want === 'latest' && s.lastView === 'terminal';
-      const resume = fromTerminal ? { since: s.terminalSince, fallback: s.terminalResumed || null }
+      const resume = fromTerminal ? s.pty.openSession() || { since: s.terminalSince, fallback: s.terminalResumed || null }
         : want ? s.chat.sessionId() || s.held : null;
       await Promise.all([s.pty.kill(), s.chat.stop()]);
       if (!current()) return { ok: false, superseded: true };
@@ -412,7 +413,9 @@ function register(h) {
       const cwd = config.folderKey(s.folder);
       s.lastView = 'chat';
       s.held = resume;
-      return s.chat.start({ assistant: commandOf(s), cwd, resume, trusted: config.isTrustedFolder(cwd) });
+      const started = await s.chat.start({ assistant: commandOf(s), cwd, resume, trusted: config.isTrustedFolder(cwd) });
+      if (started.sessionGone) s.held = null;
+      return started;
     });
   });
 

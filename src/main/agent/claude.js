@@ -243,7 +243,9 @@ function create({ bin, env, cwd, resume, emit }) {
   }
 
   function handle(m) {
-    if (m.session_id && m.session_id !== sessionId) {
+    // A startup hook's lines name the session before any message, but Claude
+    // saves none without one: an id handed on before then cannot be resumed.
+    if (turn > 0 && m.session_id && m.session_id !== sessionId) {
       sessionId = m.session_id;
       emit({ type: 'session', id: sessionId });
     }
@@ -385,6 +387,12 @@ function create({ bin, env, cwd, resume, emit }) {
       emit({ type: 'commands', commands: commandsOf(init.commands) });
     } catch (err) {
       if (closed) return;
+      // Asking for it again can only fail again, so the id is let go here.
+      if (/No conversation found with session ID/.test(err && err.message)) {
+        sessionId = null;
+        emit({ type: 'session', id: null });
+        err.sessionGone = true;
+      }
       throw err;
     }
     if (!signedOut) emit({ type: 'status', state: 'ready' });

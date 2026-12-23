@@ -105,12 +105,12 @@ const TermPane = (() => {
 
   // A launch that fails leaves the session down with Restart offered, so
   // nothing (a quote included) is sent to a session that is not there.
-  async function start({ handoff = false } = {}) {
+  async function start({ handoff = false, pick = false } = {}) {
     running = false;
     statusEl().classList.remove('busy');
     fitAddon.fit();
     try {
-      const r = await window.papyr.term.start({ cols: term.cols, rows: term.rows, handoff });
+      const r = await window.papyr.term.start({ cols: term.cols, rows: term.rows, handoff, pick });
       if (r && r.superseded) return; // a later view or restart took its place
     } catch (err) {
       const why = String((err && err.message) || err).replace(/^Error invoking remote method '[^']+': /, '');
@@ -168,9 +168,10 @@ const TermPane = (() => {
     window.papyr.setUi({ assistantView: view });
     restartArmed = false;
     if (view === 'terminal') {
-      pendingCommand = command;
+      const pick = command === '/resume'; // the program opens on its list, nothing to type
+      pendingCommand = pick ? null : command;
       term.reset();
-      await start({ handoff: true });
+      await start({ handoff: true, pick });
       if (view !== 'terminal') return; // switched back before it started
       fit();
       term.focus();

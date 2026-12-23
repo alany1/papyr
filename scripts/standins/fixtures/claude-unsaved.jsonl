@@ -1,0 +1,3 @@
+{"d":"in","m":{"request_id":"i1","type":"control_request","request":{"subtype":"initialize"}}}
+{"d":"out","m":{"type":"result","subtype":"error_during_execution","is_error":true,"duration_ms":900,"num_turns":0,"result":"","parent_tool_use_id":null,"session_id":"b6c0f1e2-0000-4000-8000-000000000001","uuid":"00000000-0000-4000-8000-000000000001","errors":["No conversation found with session ID: b6c0f1e2-0000-4000-8000-000000000001"]}}
+{"d":"exit","code":1}

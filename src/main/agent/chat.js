@@ -3,8 +3,9 @@
 // 'chat:event' channel:
 //
 //   status          { state: 'starting' | 'ready' | 'busy' | 'stopped' }
-//   session         { id, resumed? }        the agent's own session or thread id;
-//                     resumed when the chat goes on with a saved conversation
+//   session         { id, resumed? }        the agent's own session or thread id,
+//                     null once it is gone; resumed when the chat goes on
+//                     with a saved conversation
 //   history         { turns: [{ id, text, note?, events, ok, interrupted, error }] }
 //                     that conversation as saved, before 'ready'; events are
 //                     its text and tool events, turns null when unreadable
@@ -97,7 +98,7 @@ function create(send) {
       emit({ type: 'notice', kind: 'error', text: `${NAMES[assistant]} could not start: ${err.message}` });
       emit({ type: 'status', state: 'stopped' });
       stop();
-      return { ok: false, error: err.message };
+      return { ok: false, error: err.message, sessionGone: Boolean(err.sessionGone) };
     }
     return { ok: true };
   }
