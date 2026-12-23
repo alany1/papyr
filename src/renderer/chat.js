@@ -161,7 +161,7 @@ const ChatPane = (() => {
       r.pending = false;
       const text = [...r.blocks.values()].filter(Boolean).join('\n\n');
       keepScrolled(() => {
-        r.body.innerHTML = Markdown.render(text);
+        r.body.innerHTML = Markdown.renderReply(text);
         for (const a of r.body.querySelectorAll('a[href]')) a.target = '_blank';
       });
     });
