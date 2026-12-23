@@ -5,7 +5,7 @@
 const ChatPane = (() => {
   let assistant = 'claude';
   let settings = { toolActivity: 'one-line-per-reply', answerFont: 'sans' };
-  let hooks = { onStatus() {}, openTerminal() {}, openPage: null };
+  let hooks = { onStatus() {}, openTerminal() {}, openPage: null, viewOp: () => 0 };
   let state = 'stopped';
   let commands = [];
   let chips = []; // quotes waiting above the composer: { text, source, paper, page }
@@ -661,8 +661,10 @@ const ChatPane = (() => {
     $('chat-stop').addEventListener('click', () => window.papyr.chat.interrupt());
     $('chat-notice-terminal').addEventListener('click', () => hooks.openTerminal(null));
     $('chat-notice-trust').addEventListener('click', async () => {
+      const op = hooks.viewOp();
       const r = await window.papyr.chat.trust(trustFolder);
       if (!r || !r.ok) return; // the window has moved to another folder, which starts on its own
+      if (hooks.viewOp() !== op) return; // a view chosen since then stays in control; the trust is kept
       // the same start the prompt held: the draft, quotes and log stay
       clearNotice();
       setState('starting');

@@ -263,6 +263,7 @@ const TermPane = (() => {
         onStatus: chatStatus,
         openTerminal: (command) => setView('terminal', { command }).catch(console.error),
         openPage: (cfg && cfg.openPage) || null,
+        viewOp: () => viewOp,
       },
     });
 
@@ -295,9 +296,7 @@ const TermPane = (() => {
 
     term.onData((data) => {
       if (restartArmed) {
-        restartArmed = false;
-        term.reset();
-        start().catch(console.error);
+        restart().catch(console.error);
         return;
       }
       window.papyr.term.input(data);
