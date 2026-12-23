@@ -457,20 +457,38 @@ async function run(win) {
     check('header shows paper count',
       (await js(`${headerFor('e2e-collection')}?.querySelector('.count')?.textContent`)) === '1');
 
-    // 5b-iii. Click folds the group (hides its papers), second click unfolds
+    // 5b-iii. Click folds the group (hides its papers), second click unfolds.
+    // Intent (a folder felt slow to expand and collapse): the fold lands in the
+    // click's own task, with no single-click wait, so it paints on the next frame.
     const visibleBefore = await js(`document.querySelectorAll('#paper-list li.paper').length`);
-    await js(`${headerFor('e2e-collection')}.click()`);
-    await sleep(500); // fold fires after the 200ms single-click debounce
-    const visibleFolded = await js(`document.querySelectorAll('#paper-list li.paper').length`);
-    check('folding hides the group papers', visibleFolded === visibleBefore - 1,
+    const visibleFolded = await js(`(() => { ${headerFor('e2e-collection')}
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      return document.querySelectorAll('#paper-list li.paper').length; })()`);
+    check('a header click folds the group at once', visibleFolded === visibleBefore - 1,
       `${visibleBefore} -> ${visibleFolded}`);
     check('fold state persisted', JSON.parse(fs.readFileSync(
       path.join(require('electron').app.getPath('userData'), 'config.json'), 'utf8'
     )).ui.collapsedCollections.includes('e2e-collection'));
-    await js(`${headerFor('e2e-collection')}.click()`);
-    await sleep(500);
-    check('unfolding shows the group papers',
-      (await js(`document.querySelectorAll('#paper-list li.paper').length`)) === visibleBefore);
+    check('a header click unfolds the group at once', (await js(`(() => { ${headerFor('e2e-collection')}
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      return document.querySelectorAll('#paper-list li.paper').length; })()`)) === visibleBefore);
+    // A double-click renames the group and leaves its fold as it was: the
+    // second click undoes the first click's fold before the rename box opens.
+    const renameBox = await js(`(() => {
+      ${headerFor('e2e-collection')}.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      const second = ${headerFor('e2e-collection')};
+      second.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }));
+      second.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 }));
+      const input = document.querySelector('#paper-list li.collection-header input');
+      return { value: input?.value, focused: document.activeElement === input,
+        papers: document.querySelectorAll('#paper-list li.paper').length }; })()`);
+    check('header double-click renames without folding',
+      renameBox.value === 'e2e-collection' && renameBox.focused && renameBox.papers === visibleBefore, JSON.stringify(renameBox));
+    await js(`document.querySelector('#paper-list li.collection-header input')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await sleep(300);
+    check('fold state unchanged after a header double-click', !JSON.parse(fs.readFileSync(
+      path.join(require('electron').app.getPath('userData'), 'config.json'), 'utf8'
+    )).ui.collapsedCollections.includes('e2e-collection'));
 
     // 5b-iii-b. Cmd+Shift+T folds every group at once; again expands them all
     const foldAll = `window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', metaKey: true, shiftKey: true }))`;
