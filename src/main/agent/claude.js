@@ -5,6 +5,7 @@
 //
 // Emits the chat event model (see chat.js) through `emit`.
 
+const { randomUUID } = require('crypto');
 const { spawn } = require('child_process');
 
 const SIGNED_OUT = new Set(['authentication_failed', 'oauth_org_not_allowed']);
@@ -86,6 +87,50 @@ function editText(e) {
   if (e.new_string) parts.push(lines('+', e.new_string));
   else parts.push('(deleted)');
   return parts.join('\n');
+}
+
+// What the user typed, from a saved message's text: a slash command is saved
+// as tags around its name and arguments, and what the terminal printed or
+// Claude Code told the model is saved as a user message too.
+function typedText(text) {
+  if (/^<command-(name|message)>/.test(text)) {
+    const tag = (name) => (new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(text) || ['', ''])[1].trim();
+    return `${tag('command-name')} ${tag('command-args')}`.trim();
+  }
+  return /^<(local-command-|bash-|task-notification>|system-reminder>)/.test(text) ? '' : text;
+}
+
+// A saved session's messages as the turns of a 'history' event.
+function savedTurns(messages) {
+  const turns = [];
+  const begin = (id, text, note) => {
+    turns.push({ id, text, note, events: [], ok: true, interrupted: false, error: '' });
+    return turns[turns.length - 1];
+  };
+  for (const m of messages) {
+    if (m.isCompactSummary) begin(m.uuid, '', 'Earlier messages were summarized');
+    if (m.is_meta) continue;
+    const content = m.message?.content;
+    const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : content || [];
+    const typed = [];
+    for (const [i, block] of blocks.entries()) {
+      const turn = turns[turns.length - 1] || begin(m.uuid, '');
+      if (block.type === 'tool_result') {
+        turn.events.push({ type: 'tool', id: block.tool_use_id, status: block.is_error ? 'failed' : 'done' });
+      } else if (block.type === 'tool_use') {
+        turn.events.push({ type: 'tool', id: block.id, ...describeTool(block.name, block.input), status: 'running' });
+      } else if (block.type === 'text' && m.type === 'assistant') {
+        turn.events.push({ type: 'text', key: `${m.uuid}:${i}`, text: block.text });
+      } else if (block.type === 'text' && block.text.startsWith('[Request interrupted by user')) {
+        turn.interrupted = true;
+      } else if (block.type === 'text') {
+        typed.push(typedText(block.text));
+      }
+    }
+    const text = typed.filter(Boolean).join('\n');
+    if (text) begin(m.uuid, text);
+  }
+  return turns;
 }
 
 const DECLINED = {
@@ -294,7 +339,7 @@ function create({ bin, env, cwd, resume, emit }) {
 
   async function start() {
     emit({ type: 'status', state: 'starting' });
-    const { query } = await import('@anthropic-ai/claude-agent-sdk');
+    const { query, getSessionMessages } = await import('@anthropic-ai/claude-agent-sdk');
     const id = await resumeId(resume);
     if (closed) return;
     const options = {
@@ -318,7 +363,10 @@ function create({ bin, env, cwd, resume, emit }) {
       // this session even if the resume fails
       options.resume = id;
       sessionId = id;
-      emit({ type: 'session', id });
+      emit({ type: 'session', id, resumed: true });
+      const turns = await getSessionMessages(id, { dir: cwd }).then(savedTurns).catch(() => null);
+      if (closed) return;
+      emit({ type: 'history', turns });
     }
     q = query({ prompt: input(), options });
     (async () => {
@@ -347,9 +395,10 @@ function create({ bin, env, cwd, resume, emit }) {
     declineAll('superseded');
     turn += 1;
     busy = true;
-    emit({ type: 'turn-start', turn });
+    const uuid = randomUUID(); // Claude Code saves the message under it
+    emit({ type: 'turn-start', turn, id: uuid });
     emit({ type: 'status', state: 'busy' });
-    push({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, session_id: sessionId || '' });
+    push({ type: 'user', uuid, message: { role: 'user', content: text }, parent_tool_use_id: null, session_id: sessionId || '' });
     return true;
   }
 

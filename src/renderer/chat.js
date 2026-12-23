@@ -68,13 +68,26 @@ const ChatPane = (() => {
   // Keep the newest words in view, unless the reader scrolled up to read;
   // `stuck` remembers which, so a resized pane keeps its place too.
   let stuck = true;
+  let last = { top: 0, room: 0 }; // the log's place, and how far it can scroll
+  const placeNow = () => ({ top: logEl().scrollTop, room: logEl().scrollHeight - logEl().clientHeight });
+  function toBottom() {
+    logEl().scrollTop = logEl().scrollHeight;
+    last = placeNow();
+    stuck = true;
+  }
   function keepScrolled(fn) {
-    const stick = stuck || nearBottom();
     fn();
-    if (stick) {
-      logEl().scrollTop = logEl().scrollHeight;
-      stuck = true;
-    }
+    if (stuck) toBottom();
+  }
+  // Any scroll up lets go, however small: a reply redraws many times a
+  // second, so a slow scroll never gets far between two redraws. A log with
+  // less to scroll than before also moves up, but not by the reader's hand,
+  // and a wheel that hits the bottom can settle 1 px short of it.
+  function onScroll() {
+    const now = placeNow();
+    if (now.top < last.top && now.room >= last.room && now.room - now.top > 1) stuck = false;
+    else if (now.top !== last.top) stuck = stuck || nearBottom();
+    last = now;
   }
 
   // ---- status ------------------------------------------------------------
@@ -304,6 +317,51 @@ const ChatPane = (() => {
     if (r && card.parentNode === r.node) keepScrolled(() => r.node.insertBefore(card, r.body));
   }
 
+  // ---- saved conversation --------------------------------------------------
+
+  let shown = null; // the conversation in the log, by the agent's own id
+  const drawn = new Set(); // ids of its turns that are in the log
+
+  function onSession(ev) {
+    if (ev.resumed && ev.id !== shown) {
+      replies = new Map();
+      drawn.clear();
+      logEl().replaceChildren(el('div', 'chat-divider', 'Continued from the terminal'));
+    }
+    shown = ev.id;
+  }
+
+  // Draws the saved turns the log does not have yet, above the line that
+  // marks where the chat goes on.
+  function onHistory(turns) {
+    const log = logEl();
+    const line = log.lastElementChild;
+    if (!turns) {
+      log.insertBefore(el('div', 'chat-divider', 'Earlier messages could not be loaded'), line);
+      return;
+    }
+    const last = turns.map((t) => drawn.has(t.id)).lastIndexOf(true);
+    // No turn in common: after a summary they are all new, otherwise the log
+    // cannot be matched and the saved conversation replaces it.
+    if (last < 0 && turns.length && !turns[0].note) log.replaceChildren();
+    for (const t of turns.slice(last + 1)) drawSaved(t);
+    if (line) log.append(line);
+    toBottom();
+  }
+
+  let savedSeq = 0;
+  function drawSaved(t) {
+    drawn.add(t.id);
+    if (t.note) logEl().append(el('div', 'chat-divider', t.note));
+    if (t.text) userMessage(t.text, []);
+    if (!t.events.length && !t.interrupted && !t.error) return;
+    const turn = `saved-${++savedSeq}`;
+    const r = reply(turn);
+    for (const ev of t.events) onEvent({ ...ev, turn });
+    r.started = 0; // how long it took is not known
+    onEvent({ type: 'turn-end', turn, ok: t.ok, interrupted: t.interrupted, error: t.error });
+  }
+
   // ---- events ------------------------------------------------------------
 
   function onEvent(ev) {
@@ -315,8 +373,18 @@ const ChatPane = (() => {
       case 'commands':
         commands = ev.commands || [];
         break;
+      case 'session':
+        onSession(ev);
+        break;
+      case 'history':
+        onHistory(ev.turns);
+        break;
+      case 'turn-id':
+        drawn.add(ev.id);
+        break;
       case 'turn-start':
         lastTurn = ev.turn;
+        if (ev.id) drawn.add(ev.id);
         reply(ev.turn).node.classList.add('streaming');
         break;
       case 'text-delta': {
@@ -454,6 +522,7 @@ const ChatPane = (() => {
     const quoted = quotes.map((c) => `"${c.text}" (${c.source})`).join('\n');
     const message = slash ? [text, quoted].filter(Boolean).join('\n\n') : [quoted, text].filter(Boolean).join('\n\n');
     closeMenu();
+    if (nearBottom()) stuck = true;
     const bubble = userMessage(text, quotes);
     sending = true;
     let res = null;
@@ -558,6 +627,13 @@ const ChatPane = (() => {
       pick(menuIndex);
       return;
     }
+    if (!e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && ['PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) {
+      e.preventDefault();
+      const log = logEl();
+      const page = log.clientHeight * 0.9;
+      log.scrollTop = { PageUp: log.scrollTop - page, PageDown: log.scrollTop + page, Home: 0, End: log.scrollHeight }[e.key];
+      return;
+    }
     if (e.key === 'Escape') {
       if (menuOpen) {
         e.preventDefault();
@@ -584,6 +660,8 @@ const ChatPane = (() => {
     replies = new Map();
     approvals.clear();
     lastTurn = 0;
+    shown = null;
+    drawn.clear();
     logEl().replaceChildren();
     chips = [];
     renderChips();
@@ -653,9 +731,9 @@ const ChatPane = (() => {
     chat.classList.toggle('every-step', settings.toolActivity === 'every-step');
     renderChips();
     window.papyr.chat.onEvent(onEvent);
-    logEl().addEventListener('scroll', () => { stuck = nearBottom(); });
+    logEl().addEventListener('scroll', onScroll);
     new ResizeObserver(() => {
-      if (stuck) logEl().scrollTop = logEl().scrollHeight;
+      if (stuck) toBottom();
     }).observe(logEl());
     input().addEventListener('input', () => {
       autosize();

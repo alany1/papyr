@@ -8,6 +8,8 @@
 //   first   a fresh config: chat is the default view, a conversation runs end
 //           to end, the terminal takes it over and hands it back
 //   second  the same config relaunched: the remembered view and a fresh chat
+//   history a fresh config: a conversation picked in the terminal shows its
+//           earlier messages in the chat, with Claude and with Codex
 //
 // With PAPYR_E2E_CAPTURES=<folder> it also saves pictures of the pane.
 const fs = require('fs');
@@ -163,7 +165,142 @@ async function run(win) {
     await js(`document.querySelector('#paper-list li.paper').click()`);
     await sleep(800);
 
-    if (phase === 'first') {
+    if (phase === 'history') {
+      // Intent: "Scrolling up in a resumed chat does not work in the chat
+      // view." A conversation picked in the terminal (/resume) shows its
+      // earlier messages once the chat takes it over, and they scroll.
+      const QUESTIONS = 10;
+      const log = () => js(`(() => { const l = document.getElementById('chat-log'), b = l.getBoundingClientRect();
+        const first = [...l.querySelectorAll('.msg.user')].find((n) => n.textContent.trim() === 'Earlier question 1'), r = first && first.getBoundingClientRect();
+        return { asked: [...l.querySelectorAll('.msg.user')].map((n) => n.textContent.trim()), replies: l.querySelectorAll('.msg.agent').length,
+          steps: [...l.querySelectorAll('.steps:not([hidden]) .sum')].map((n) => n.textContent), marks: [...l.querySelectorAll('.chat-divider')].map((n) => n.textContent),
+          room: l.scrollHeight - l.clientHeight, top: Math.round(l.scrollTop),
+          firstInView: !!r && r.bottom > b.top && r.top < b.bottom, x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; })()`);
+      const earlier = Array.from({ length: QUESTIONS }, (_, i) => `Earlier question ${i + 1}`);
+      const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+      // picked: leaves what the terminal's agent would after /resume picked
+      // another conversation. addTurn: the same after a question asked there
+      // following the chat's own.
+      const checkAgent = async (agent, { resumed, step, picked, addTurn }) => {
+        const toTerminal = async (command) => {
+          const before = ptyCmds().length;
+          await say(command);
+          await waitUntil(() => ptyCmds().length === before + 1 && ptyTyped().endsWith(command));
+        };
+        const toChat = async () => {
+          const before = starts(agent).length;
+          await js(`document.getElementById('view-chat').click()`);
+          return await waitUntil(() => starts(agent).length === before + 1) && await ready();
+        };
+        await say('A question in the first conversation');
+        await waitFor(`!!${lastReply} && !${lastReply}.classList.contains('streaming')`, 8000);
+        await ready();
+        await toTerminal('/resume');
+        picked();
+        check(`${agent}: the chat takes over the conversation picked in the terminal`, await toChat() && resumed(), JSON.stringify(readLog(agent).slice(-6)));
+        await waitFor(`document.querySelectorAll('#chat-log .msg.user').length === ${QUESTIONS}`, 3000);
+        let at = await log();
+        check(`${agent}: a resumed conversation shows its earlier messages, and only those`, same(at.asked, earlier) && at.replies === QUESTIONS
+          && same(at.marks, ['Continued from the terminal']), JSON.stringify(at));
+        check(`${agent}: an earlier reply keeps its steps`, same(at.steps, [step]), JSON.stringify(at.steps));
+        for (const layout of ['stack', 'columns']) {
+          win.webContents.send('menu:command', `layout-${layout}`);
+          await sleep(600);
+          await js(`(() => { const l = document.getElementById('chat-log'); l.scrollTop = l.scrollHeight; })()`);
+          await sleep(200);
+          await capture(`chat-history-${agent}-${layout}-bottom`);
+          const from = at = await log();
+          for (let i = 0; i < 80 && !at.firstInView && (i < 3 || at.top > 0); i++) {
+            win.webContents.sendInputEvent({ type: 'mouseWheel', x: at.x, y: at.y, deltaX: 0, deltaY: 120, canScroll: true });
+            await sleep(40);
+            at = await log();
+          }
+          check(`${agent}: scrolling up reaches the first earlier message (${layout})`, from.top > 0 && at.firstInView, `from ${JSON.stringify(from)} to ${JSON.stringify(at)}`);
+          await capture(`chat-history-${agent}-${layout}-top`);
+        }
+        // Questions asked in the terminal on the conversation already in the
+        // chat join it below the chat's own, none of them twice.
+        await say('Asked in the chat');
+        await waitFor(`${lastReply}.previousElementSibling?.textContent === 'Asked in the chat' && !${lastReply}.classList.contains('streaming')`, 8000);
+        await ready();
+        await toTerminal('/config');
+        addTurn();
+        await toChat();
+        await waitFor(`[...document.querySelectorAll('#chat-log .msg.user')].some((n) => n.textContent === 'Asked in the terminal')`, 3000);
+        at = await log();
+        check(`${agent}: a question asked in the terminal joins the conversation in the chat`,
+          same(at.asked, [...earlier, 'Asked in the chat', 'Asked in the terminal']) && at.replies === QUESTIONS + 2, JSON.stringify(at));
+      };
+
+      await waitFor(`!document.getElementById('chat-notice').hidden`);
+      await js(`document.getElementById('chat-notice-trust').click()`);
+      await ready();
+      // what the terminal's claude leaves on disk for the picked session
+      const PICKED = 'c3d4e5f6-0000-4000-8000-0000000000bb';
+      const projectDir = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', libraryDir.replace(/[^a-zA-Z0-9]/g, '-'));
+      const passage = fs.readFileSync(path.join(STANDINS, 'fixtures', 'claude-recorded.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l).m)
+        .find((m) => m.type === 'assistant' && m.message.content[0].type === 'text' && m.message.content[0].text.length > 400).message.content[0].text;
+      const saved = [];
+      const row = (type, content, uuid = `11111111-0000-4000-8000-${String(saved.length + 1).padStart(12, '0')}`) => saved.push({ type, sessionId: PICKED, cwd: libraryDir,
+        uuid, parentUuid: saved.length ? saved[saved.length - 1].uuid : null, isSidechain: false, timestamp: new Date().toISOString(),
+        message: type === 'user' ? { role: 'user', content } : { id: `msg_e${saved.length}`, type: 'message', role: 'assistant', model: 'claude-model', content } });
+      const save = () => {
+        fs.mkdirSync(projectDir, { recursive: true });
+        fs.writeFileSync(path.join(projectDir, `${PICKED}.jsonl`), `${saved.map((r) => JSON.stringify(r)).join('\n')}\n`);
+      };
+      await checkAgent('claude', {
+        step: 'Read 1 file',
+        resumed: () => resumes(starts('claude')[1], PICKED),
+        picked: () => {
+          for (let n = 1; n <= QUESTIONS; n++) {
+            row('user', `Earlier question ${n}`);
+            if (n === 2) {
+              row('assistant', [{ type: 'tool_use', id: 'toolu_e2', name: 'Read', input: { file_path: 'paper.md' } }]);
+              row('user', [{ type: 'tool_result', tool_use_id: 'toolu_e2', content: '# Masked autoencoders' }]);
+            }
+            row('assistant', [{ type: 'text', text: `Earlier reply ${n}. ${passage}` }]);
+          }
+          save();
+        },
+        addTurn: () => {
+          // Claude Code saves the chat's message under the id it was sent with
+          const sent = readLog('claude').filter((e) => e.in && e.in.type === 'user').pop().in;
+          row('user', sent.message.content, sent.uuid);
+          row('assistant', [{ type: 'text', text: 'Answered in the chat.' }]);
+          row('user', '<local-command-stdout>Set the model</local-command-stdout>');
+          row('user', 'Asked in the terminal');
+          row('assistant', [{ type: 'text', text: 'Answered in the terminal.' }]);
+          save();
+        },
+      });
+
+      // Page Up and Home reach the earlier messages from the message box,
+      // where the cursor is after a switch to the chat.
+      const key = async (keyCode) => {
+        win.webContents.sendInputEvent({ type: 'keyDown', keyCode });
+        win.webContents.sendInputEvent({ type: 'keyUp', keyCode });
+        await sleep(200);
+        return log();
+      };
+      await js(`document.getElementById('chat-input').focus()`);
+      const end = await key('End');
+      const pageUp = await key('PageUp');
+      const home = await key('Home');
+      check('Page Up and Home in the message box scroll the chat', end.room - end.top <= 1 && pageUp.top < end.top && pageUp.top > 0 && home.top === 0
+        && await js(`document.activeElement === document.getElementById('chat-input')`), JSON.stringify([end, pageUp, home].map((x) => x.top)));
+
+      await js(`document.getElementById('assistant-switch').click(); document.getElementById('assistant-confirm-yes').click();`);
+      await waitUntil(() => starts('codex').length === 1);
+      await js(`document.getElementById('chat-input').focus()`);
+      await ready();
+      await checkAgent('codex', {
+        step: 'Ran 1 command',
+        resumed: () => readLog('codex').some((e) => e.in && e.in.method === 'thread/resume' && e.in.params.threadId === '0199a213-0000-7000-8000-0000000000bb'),
+        picked: () => setMode('picked'),
+        addTurn: () => setMode('picked-again'),
+      });
+      setMode('');
+    } else if (phase === 'first') {
       // Intent (the approved plan): the chat is the default view, the
       // terminal one click away; nothing runs in a terminal until asked.
       check('chat is the default view', await js(`(() => {
@@ -302,6 +439,30 @@ async function run(win) {
       // Esc stops a reply.
       await say('Write a long essay');
       await waitFor(`(() => { const r = ${lastReply}; return r.classList.contains('streaming') && r.querySelector('.md').textContent.length > 0; })()`);
+      // A slow scroll up while the reply streams leaves the bottom, and
+      // coming back down follows the reply again.
+      const place = () => js(`(() => { const l = document.getElementById('chat-log'), b = l.getBoundingClientRect();
+        return { below: l.scrollHeight - l.clientHeight - l.scrollTop, room: l.scrollHeight - l.clientHeight, x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2),
+          streaming: ${lastReply}.classList.contains('streaming') }; })()`);
+      const wheel = async (at, deltaY, steps) => {
+        for (let i = 0; i < steps; i++) {
+          win.webContents.sendInputEvent({ type: 'mouseWheel', x: at.x, y: at.y, deltaX: 0, deltaY, canScroll: true, hasPreciseScrollingDeltas: true });
+          await sleep(16);
+        }
+        await sleep(100);
+        return place();
+      };
+      const atBottom = await place();
+      const scrolledUp = await wheel(atBottom, 6, 20);
+      check('a slow scroll up while a reply streams stays where it was left', atBottom.below <= 1 && scrolledUp.below > 100 && scrolledUp.streaming,
+        JSON.stringify([atBottom, scrolledUp]));
+      const back = await wheel(atBottom, -400, 5);
+      let followed = back;
+      for (let i = 0; i < 40 && followed.streaming && followed.room < back.room + 60; i++) {
+        await sleep(50);
+        followed = await place();
+      }
+      check('scrolling back down follows the reply again', followed.below <= 1 && followed.streaming && followed.room >= back.room + 60, JSON.stringify([back, followed]));
       check('the stop button replaces send while a reply runs', await js(`document.getElementById('chat-send').hidden && !document.getElementById('chat-stop').hidden`));
       await press('Escape');
       check('Esc sends an interrupt', await waitUntil(() => readLog('claude').some((e) => e.in && e.in.request && e.in.request.subtype === 'interrupt')));

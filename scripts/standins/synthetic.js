@@ -203,10 +203,12 @@ const MAKERS = {
     OUT({ id: 3, result: { data: [], nextCursor: null } });
     IN({ id: 4, method: 'thread/resume', params: {} });
     OUT({ id: 4, result: { thread: { id: T, cwd: W }, model: 'codex-model', approvalPolicy: 'on-request', cwd: W } });
-    IN({ id: 5, method: 'skills/list', params: {} });
-    OUT({ id: 5, result: { data: [{ cwd: W, skills: [], errors: [] }] } });
-    IN({ id: 6, method: 'turn/start', params: {} });
-    OUT({ id: 6, result: { turn: { id: 't9', status: 'inProgress', items: [] } } });
+    IN({ id: 5, method: 'thread/read', params: {} });
+    OUT({ id: 5, result: { thread: { id: T, cwd: W, turns: ['t1', 't2', 't3'].map((id) => savedTurn(id, `asked in ${id}`, [])) } } });
+    IN({ id: 6, method: 'skills/list', params: {} });
+    OUT({ id: 6, result: { data: [{ cwd: W, skills: [], errors: [] }] } });
+    IN({ id: 7, method: 'turn/start', params: {} });
+    OUT({ id: 7, result: { turn: { id: 't9', status: 'inProgress', items: [] } } });
     OUT({ method: 'turn/started', params: { threadId: T, turn: { id: 't9', status: 'inProgress', items: [] } } });
     const text = 'Picking up where the terminal left off.';
     OUT({ method: 'item/started', params: { threadId: T, turnId: 't9', item: { type: 'agentMessage', id: 'm9', text: '' } } });
@@ -214,6 +216,13 @@ const MAKERS = {
     OUT({ method: 'item/completed', params: { threadId: T, turnId: 't9', item: { type: 'agentMessage', id: 'm9', text } } });
     OUT({ method: 'turn/completed', params: { threadId: T, turn: { id: 't9', status: 'completed', items: [], error: null } } });
   },
+  // a conversation picked in the terminal: thread/list finds it changed, and
+  // thread/read returns its earlier turns
+  'codex-picked': () => codexPicked(earlierTurns()),
+  // the same one after a question in the chat and another in the terminal
+  'codex-picked-again': () => codexPicked([...earlierTurns(),
+    savedTurn('t30', 'Asked in the chat', [{ type: 'agentMessage', id: 'm30', text: 'Answered in the chat.' }]),
+    savedTurn('t31', 'Asked in the terminal', [{ type: 'agentMessage', id: 'm31', text: 'Answered in the terminal.' }])]),
   'codex-rejected': () => {
     // a first message Codex refuses: the thread is never saved
     const T = '0199a213-0000-7000-8000-000000000004';
@@ -289,6 +298,36 @@ const MAKERS = {
     OUT({ id: 4, error: { code: -32600, message: 'no rollout found for this thread' } });
   },
 };
+
+function savedTurn(id, question, items) {
+  return { id, status: 'completed', error: null, items: [{ type: 'userMessage', id: `u-${id}`, content: [{ type: 'text', text: question, text_elements: [] }] }, ...items] };
+}
+
+function earlierTurns() {
+  return Array.from({ length: 10 }, (_, i) => savedTurn(`t2${i}`, `Earlier question ${i + 1}`, [
+    ...(i === 1 ? [{ type: 'commandExecution', id: 'c21', command: "/bin/zsh -lc 'cat paper.md'", cwd: W, status: 'completed', exitCode: 0 }] : []),
+    { type: 'agentMessage', id: `m2${i}`, text: `Earlier reply ${i + 1}. The loss is the mean squared error over the masked patches only. Visible patches add nothing to it, so the encoder must infer what is hidden from what it can see.\n\nMasking most of the image is what makes the task hard enough to teach it something: with few patches hidden, copying from the neighbours would do.` },
+  ]));
+}
+
+function codexPicked(turns) {
+  const T = '0199a213-0000-7000-8000-0000000000bb';
+  codexOpen();
+  IN({ id: 3, method: 'thread/list', params: {} });
+  // updated in 2100: always after the terminal opened
+  OUT({ id: 3, result: { data: [{ id: T, cwd: W, updatedAt: 4102444800, turns: [] }], nextCursor: null } });
+  IN({ id: 4, method: 'thread/resume', params: {} });
+  OUT({ id: 4, result: { thread: { id: T, cwd: W, turns: [] }, model: 'codex-model', approvalPolicy: 'on-request', cwd: W } });
+  IN({ id: 5, method: 'thread/read', params: {} });
+  OUT({ id: 5, result: { thread: { id: T, cwd: W, turns } } });
+  IN({ id: 6, method: 'skills/list', params: {} });
+  OUT({ id: 6, result: { data: [{ cwd: W, skills: [], errors: [] }] } });
+  IN({ id: 7, method: 'turn/start', params: {} });
+  OUT({ id: 7, result: { turn: { id: 't30', status: 'inProgress', items: [] } } });
+  OUT({ method: 'turn/started', params: { threadId: T, turn: { id: 't30', status: 'inProgress', items: [] } } });
+  OUT({ method: 'item/completed', params: { threadId: T, turnId: 't30', item: { type: 'agentMessage', id: 'm30', text: 'Answered in the chat.' } } });
+  OUT({ method: 'turn/completed', params: { threadId: T, turn: { id: 't30', status: 'completed', items: [], error: null } } });
+}
 
 function codexOpen() {
   IN({ id: 1, method: 'initialize', params: {} });

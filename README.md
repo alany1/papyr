@@ -164,6 +164,12 @@ into the editor live, and never clobber unsaved typing (you get a Reload / Keep 
   folder it names. Trusted folders are remembered across launches in config.json
   (`trustedFolders`, by real path); the terminal keeps Claude's own trust prompt. Codex is
   started in the folder and applies its own folder rules there, as in the terminal.
+- Coming back from the terminal, the chat shows the conversation the terminal was on: one
+  picked there with `/resume` replaces the log with its own earlier messages, and questions
+  asked there join a conversation already in the chat. After Claude Code has compacted a
+  conversation, only the messages since then are shown. Scrolling up while a reply streams
+  stops following it until you scroll back down; Page Up, Page Down, Home and End scroll the
+  chat from the message box.
 - A message sent while a reply runs waits for that reply to stop; if the chat stops first
   (a switch to the terminal, for example), the message comes back to an empty message box
   with its quotes. If you have started a newer message there, the waiting one stays in the

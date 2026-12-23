@@ -35,6 +35,33 @@ function stepOf(item) {
   }
 }
 
+const stepStatus = (item) => TERMINAL_STATUS[item.status] || (item.exitCode && item.exitCode !== 0 ? 'failed' : 'done');
+
+// A saved thread's turns as the turns of a 'history' event. A message sent
+// into a running turn starts a new entry under the same id.
+function savedTurns(turns) {
+  return turns.flatMap((t) => {
+    const parts = [];
+    const begin = (text) => parts.push({ id: t.id, text, events: [], ok: true, interrupted: false, error: '' });
+    for (const item of t.items || []) {
+      if (item.type === 'userMessage') {
+        begin((item.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n'));
+        continue;
+      }
+      const step = stepOf(item);
+      if (!step && item.type !== 'agentMessage') continue;
+      if (!parts.length) begin('');
+      parts[parts.length - 1].events.push(step
+        ? { type: 'tool', id: item.id, ...step, status: stepStatus(item) }
+        : { type: 'text', key: item.id, text: item.text || '' });
+    }
+    if (parts.length) {
+      Object.assign(parts[parts.length - 1], { ok: t.status !== 'failed', interrupted: t.status === 'interrupted', error: t.error?.message || '' });
+    }
+    return parts;
+  });
+}
+
 // What an edit approval would change, as the agent sent it: each file with
 // its diff, or the content added or deleted.
 function changesText(changes) {
@@ -251,6 +278,7 @@ function create({ bin, env, cwd, resume, emit }) {
     switch (method) {
       case 'turn/started':
         turnId = p.turn?.id || turnId;
+        if (turnId) emit({ type: 'turn-id', turn, id: turnId });
         if (stopWanted && turnId) sendInterrupt();
         return;
       case 'item/agentMessage/delta':
@@ -272,8 +300,7 @@ function create({ bin, env, cwd, resume, emit }) {
         }
         const s = stepOf(item);
         if (s) {
-          const status = TERMINAL_STATUS[item.status] || (item.exitCode && item.exitCode !== 0 ? 'failed' : 'done');
-          emit({ type: 'tool', turn, id: item.id, name: s.name, detail: s.detail, status });
+          emit({ type: 'tool', turn, id: item.id, name: s.name, detail: s.detail, status: stepStatus(item) });
         }
         return;
       }
@@ -371,13 +398,17 @@ function create({ bin, env, cwd, resume, emit }) {
     if (id) {
       // kept before it is tried, so Restart and the terminal can try it again
       wanted = id;
-      emit({ type: 'session', id });
+      emit({ type: 'session', id, resumed: true });
       try {
         res = await request('thread/resume', { threadId: id, excludeTurns: true });
       } catch (err) {
         if (closed) return;
         throw new Error(`it could not continue the conversation (${err.message})`);
       }
+      const turns = await request('thread/read', { threadId: id, includeTurns: true })
+        .then((r) => savedTurns(r.thread.turns)).catch(() => null);
+      if (dead) return;
+      emit({ type: 'history', turns });
     } else {
       // No cwd: the thread takes the folder Codex was started in, and Codex
       // applies its own trust rules for that folder as in the terminal.
