@@ -11,6 +11,9 @@ const Markdown = (() => {
   });
   const note = make('dollars');
   const reply = make(['dollars', 'brackets']);
+  // Agents name files bare, and summary.md reads as a web address (.md is a
+  // country domain); replies link only addresses that carry their scheme.
+  reply.linkify.set({ fuzzyLink: false });
   return {
     render: (text) => note.render(String(text || '')),
     renderReply: (text) => reply.render(String(text || '')),

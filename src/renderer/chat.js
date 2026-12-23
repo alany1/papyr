@@ -274,7 +274,8 @@ const ChatPane = (() => {
     approvals.set(ev.id, card);
     // Focus stays where it is: a key meant for the composer must never
     // answer the request.
-    keepScrolled(() => r.node.insertBefore(card, r.foot));
+    // Above the reply's text: the text that follows an answer arrives after it.
+    keepScrolled(() => r.node.insertBefore(card, r.body));
   }
 
   // Requests of a driver that is gone can no longer be answered.

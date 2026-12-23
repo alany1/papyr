@@ -579,6 +579,15 @@ async function run(win) {
       JSON.stringify(answerTo(recorded[0])));
       check('the recorded Claude reply follows the allowed edit', await waitFor(`${lastReply}.querySelector('.md').textContent.includes('I created summary.md')`, 8000),
         await js(`${lastReply}?.textContent`));
+      // Seen in the live proof: the answered request sat below the reply it led to.
+      check('the answered request sits above the reply text that followed it', await js(`(() => { const r = ${lastReply};
+        const c = r.querySelector('.approval.resolved');
+        return !!c && !!(c.compareDocumentPosition(r.querySelector('.md')) & Node.DOCUMENT_POSITION_FOLLOWING); })()`));
+      // Seen in the live proof: Codex listed files bare and each became a link to a web address.
+      check('a bare file name in a reply stays text while a full address links', await js(`(() => {
+        const d = document.createElement('div'); d.innerHTML = Markdown.renderReply('Saw summary.md and AGENTS.md; see https://arxiv.org/abs/2111.06377');
+        return JSON.stringify([...d.querySelectorAll('a')].map((a) => a.getAttribute('href'))); })()`) === '["https://arxiv.org/abs/2111.06377"]',
+        await js(`Markdown.renderReply('Saw summary.md and AGENTS.md; see https://arxiv.org/abs/2111.06377')`));
       await ready();
       await say('Create a file named extra.md in this folder containing one line: "extra".');
       await waitFor(`(document.querySelector('.approval:not(.resolved) .approval-detail')?.textContent || '').includes('/tmp/papyr-fixture/extra.md')`);
