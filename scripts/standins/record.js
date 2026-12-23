@@ -12,9 +12,10 @@
 //   2. a request to create summary.md, allowed once
 //   3. a request to create extra.md, denied
 //   4. a long answer, stopped part way
-// Only the one request in turn 2 is allowed, and only when it is exactly the
-// creation of summary.md in the work folder with no wider access; any other
-// request is denied and the recording stops.
+// Only the one request in turn 2 is allowed, and only when its structured
+// changes are exactly one new file, summary.md in the work folder, that does
+// not exist yet, with no move and no wider access; any other request is
+// denied and the recording stops.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -96,12 +97,17 @@ const until = (test, ms = 240000) => new Promise((resolve, reject) => {
 });
 
 const inWork = (name) => (p) => typeof p === 'string' && [path.join(work, name), path.join(realWork, name)].includes(path.resolve(work, p));
+// One new file at name in the work folder, as the approval's structured
+// changes say (the drivers' { path, kind, to }): Codex calls a creation
+// 'add'; Claude's Write is a creation only while the file is absent.
+const createsOnly = (name) => (ev) => {
+  const c = Array.isArray(ev.changes) && ev.changes.length === 1 ? ev.changes[0] : null;
+  if (!c || c.to || !inWork(name)(c.path) || fs.existsSync(path.join(work, name))) return false;
+  return agent === 'codex' ? c.kind === 'add' : ev.tool === 'Write' && c.kind === 'write';
+};
 // The one request allowed: creating summary.md here, nothing wider.
-const isSummaryWrite = (ev) => ev.type === 'approval' && ev.turn === 2
-  && ['Write', 'Edit'].includes(ev.tool) && !ev.scope
-  && Array.isArray(ev.files) && ev.files.length === 1 && inWork('summary.md')(ev.files[0]);
-const isExtraWrite = (ev) => ev.type === 'approval' && ev.turn === 3
-  && ['Write', 'Edit'].includes(ev.tool) && Array.isArray(ev.files) && ev.files.length === 1 && inWork('extra.md')(ev.files[0]);
+const isSummaryWrite = (ev) => ev.type === 'approval' && ev.turn === 2 && !ev.scope && createsOnly('summary.md')(ev);
+const isExtraWrite = (ev) => ev.type === 'approval' && ev.turn === 3 && createsOnly('extra.md')(ev);
 
 if (!rescrub) (async () => {
   driver = require(path.join('..', '..', 'src', 'main', 'agent', `${agent}.js`)).create({
@@ -152,10 +158,11 @@ if (!rescrub) (async () => {
 });
 
 // ---- keeping only what the replay needs ------------------------------
-// Fixtures are committed. Each message keeps only the fields the drivers and
-// the SDK read; ids become synthetic; folders, the home folder and the user
-// name are replaced; commands, skills, tools, servers and accounts are
-// dropped or replaced with placeholders.
+// Fixtures are committed. Each message, down to its nested fields, keeps only
+// what the drivers and the SDK read: no usage, timings, process ids or tool
+// output. Ids become synthetic; folders, the home folder and the user name
+// are replaced; commands, skills, tools, servers and accounts are dropped or
+// replaced with placeholders.
 const BUILTIN = new Set(['compact', 'context', 'cost', 'init', 'review', 'clear', 'help', 'model']);
 
 const pick = (o, keys) => {
@@ -180,26 +187,53 @@ function keepClaude(m) {
     // A tool's input streams in pieces that can split a path where no swap
     // can find it, and the drivers read the input only from the finished
     // message; signatures are opaque to the replay.
-    const t = m.event?.delta?.type;
+    const ev = m.event || {};
+    const t = ev.delta?.type;
     if (t === 'input_json_delta' || t === 'signature_delta') return null;
-    return { ...base, event: m.event };
+    const event = pick(ev, ['type', 'index']);
+    if (ev.message) event.message = pick(ev.message, ['id', 'type', 'role']);
+    if (ev.content_block) event.content_block = pick(ev.content_block, ['type', 'id', 'name', 'text', 'thinking']);
+    if (ev.delta) event.delta = pick(ev.delta, ['type', 'text', 'thinking', 'stop_reason']);
+    return { ...base, event };
   }
   if (m.type === 'assistant' || m.type === 'user') {
     const msg = m.message || {};
-    const content = Array.isArray(msg.content)
-      ? msg.content.map((b) => (b && b.type === 'thinking' ? { ...b, signature: 'sig' } : b))
-      : msg.content;
+    const content = Array.isArray(msg.content) ? msg.content.map(keepBlock) : msg.content;
     return { ...base, ...pick(m, ['error']), message: { ...pick(msg, ['id', 'role', 'stop_reason']), content } };
   }
-  if (m.type === 'result') return { ...base, ...pick(m, ['is_error', 'errors', 'result', 'duration_ms', 'num_turns']) };
+  if (m.type === 'result') return { ...base, ...pick(m, ['is_error', 'errors', 'result']) };
   return null;
+}
+
+// A content block as the driver reads it; a tool's output is not kept.
+function keepBlock(b) {
+  if (!b || typeof b !== 'object') return b;
+  if (b.type === 'thinking') return { type: b.type, thinking: b.thinking, signature: 'sig' };
+  if (b.type === 'tool_result') return { type: b.type, tool_use_id: b.tool_use_id, is_error: b.is_error, content: '' };
+  return pick(b, ['type', 'id', 'name', 'input', 'text']);
+}
+
+// A Codex item as the driver reads it: no output, timings or process ids.
+const keepItem = (item) => {
+  const kept = pick(item, ['id', 'type', 'text', 'command', 'status', 'exitCode', 'server', 'tool', 'query', 'name', 'phase']);
+  if (Array.isArray(item?.changes)) kept.changes = item.changes.map((c) => pick(c, ['path', 'kind', 'diff']));
+  return kept;
+};
+const keepTurn = (turn) => pick(turn, ['id', 'status', 'error']);
+function keepNote(p = {}) {
+  const kept = pick(p, ['threadId', 'turnId', 'itemId', 'delta', 'requestId', 'willRetry']);
+  if (p.item) kept.item = keepItem(p.item);
+  if (p.turn) kept.turn = keepTurn(p.turn);
+  if (p.error) kept.error = pick(p.error, ['message']);
+  return kept;
 }
 
 const CODEX_NOTES = new Set(['skills/changed', 'turn/started', 'turn/completed', 'item/started', 'item/completed', 'item/agentMessage/delta', 'serverRequest/resolved', 'error']);
 function keepCodex(m, d) {
   if (m.method && m.id === undefined) {
-    if (d !== 'in' && !CODEX_NOTES.has(m.method)) return null;
-    return { method: m.method, params: m.params };
+    if (d === 'in') return { method: m.method, params: m.params };
+    if (!CODEX_NOTES.has(m.method)) return null;
+    return { method: m.method, params: keepNote(m.params) };
   }
   if (m.method) return { id: m.id, method: m.method, params: m.params }; // a request either way
   if (m.error) return { id: m.id, error: pick(m.error, ['code', 'message']) };
@@ -208,7 +242,7 @@ function keepCodex(m, d) {
   if ('requiresOpenaiAuth' in r) return { id: m.id, result: { account: r.account ? { type: 'chatgpt', email: 'user@example.com', planType: 'plus' } : null, requiresOpenaiAuth: r.requiresOpenaiAuth } };
   if (Array.isArray(r.data)) return { id: m.id, result: { data: r.data.some((e) => e && e.skills) ? r.data.map((e) => ({ cwd: e.cwd, skills: [], errors: [] })) : [] } };
   if (r.thread) return { id: m.id, result: { thread: pick(r.thread, ['id', 'cwd']), model: 'codex-model', approvalPolicy: r.approvalPolicy, cwd: r.cwd } };
-  if (r.turn) return { id: m.id, result: { turn: pick(r.turn, ['id', 'status', 'items']) } };
+  if (r.turn) return { id: m.id, result: { turn: keepTurn(r.turn) } };
   return { id: m.id, result: r.decision !== undefined ? { decision: r.decision } : r };
 }
 
