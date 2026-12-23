@@ -135,7 +135,8 @@ into the editor live, and never clobber unsaved typing (you get a Reload / Keep 
   or ⌘⌥K) puts the current selection (PDF or note) into the assistant without sending it,
   shows the pane if it was hidden, and focuses it — select a passage, quote, ask away. In
   the chat it becomes a chip with its page above the message box, and the message carries
-  it as `"…" (paper, p.N)`; in the terminal that text is typed into the input line. With
+  it as `"…" (paper, p.N)`; the page on the chip (and on the sent message) opens that
+  paper at that page. In the terminal that text is typed into the input line. With
   nothing selected it just focuses the assistant.
 - The keyboard button in the top bar opens the **shortcuts panel**: every keyboard
   shortcut, click one to rebind it (persisted in config as `ui.shortcuts`).
@@ -154,6 +155,10 @@ into the editor live, and never clobber unsaved typing (you get a Reload / Keep 
   lists the agent's commands; those that need its own interface are listed under "Opens
   the terminal". + starts a new chat; each launch starts a fresh one. If the program is
   missing or signed out, the chat says so and offers to open the terminal.
+- Claude Code loads a folder's own settings, hooks and MCP servers as soon as it starts,
+  before it asks anything, so the chat asks once per folder before it starts Claude there
+  ("Trust this folder"). Trusted folders are remembered across launches in config.json
+  (`trustedFolders`, by real path); the terminal keeps Claude's own trust prompt.
 - Each kind of window remembers its last view (`ui.assistantView` /
   `workspaceUi.assistantView`: `chat` or `terminal`). Two optional config keys set how the
   chat draws replies: `agentView.toolActivity` (`one-line-per-reply`, the default, or
@@ -173,6 +178,9 @@ app picks the new file up through its watcher.
   nonzero on failure. A `PAPYR_E2E` launch is refused unless its config, library and
   workspace folders are under the system temp folder and the stand-in shell is in use.
   The chat view's suite (`src/main/e2e-chat.js`) runs after it against stand-in `claude`
-  and `codex` programs (`scripts/standins`) that replay recorded sessions, so no test
-  signs in or calls a model.
+  and `codex` programs (`scripts/standins`) that replay sessions from
+  `scripts/standins/fixtures`, so no test signs in or calls a model. The fixtures are
+  written by `node scripts/standins/synthetic.js`; `scripts/standins/record.js` records a
+  real session against an installed agent in an empty folder, for reading before it is
+  kept as a fixture.
 - If node-pty complains about `NODE_MODULE_VERSION`, run `npm run rebuild`.

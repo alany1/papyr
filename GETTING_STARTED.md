@@ -2,7 +2,9 @@
 
 Papyr is a reading workspace with three panes: the **paper** (PDF), its
 **note** (markdown, autosaved), and an **assistant** (a real Claude Code or
-Codex session that can see every paper and note in your library).
+Codex session that can see every paper and note in your library). The assistant
+opens as a chat; **Terminal** in its header shows the same conversation in the
+agent's own terminal interface, and **Chat** brings it back.
 
 ## 1. Install the app
 
@@ -35,15 +37,18 @@ Claude access.
 **Codex** (optional alternative): install the `codex` CLI from OpenAI and use
 the switch button in the assistant pane's header to select it.
 
-Until a CLI is installed, the assistant pane tells you exactly that and waits;
-after installing, press any key in the pane to retry.
+Until a CLI is installed, the assistant pane tells you exactly that; after
+installing, press **+** (New chat) in its header to retry.
 
 ## 3. First launch
 
-- If you've never used the CLI before, its **login flow appears right in the
-  assistant pane** (it opens a browser to authenticate). One-time.
-- The first time the assistant starts in your library it asks **"do you trust
-  this folder?"** — say yes; the folder is your own library.
+- If you've never used the CLI before, the chat says it is not signed in and
+  offers **Open terminal**: the CLI's **login flow appears right in the
+  assistant pane** (it opens a browser to authenticate). One-time; then press
+  **Chat** to come back.
+- The first time Claude Code starts in your library the chat asks whether you
+  **trust this folder** — say yes; the folder is your own library. Papyr
+  remembers the answer. (The terminal asks the same in its own words.)
 - Papyr creates its library at `~/Papyr` automatically (`papers/` and
   `notes/`). You can move it later with the folder button at the bottom of the
   Library.
@@ -70,7 +75,11 @@ after installing, press any key in the pane to retry.
   is open, so "summarize this paper" or "draft this paper's note" just works.
   Select a passage in the PDF or note and press **Quote** in the top bar (or the
   Quote button over the selection, or **⌘⌥K**) to put it in the assistant input
-  without sending. **Shift+Enter** makes a newline; **Enter** sends.
+  without sending; in the chat it shows as a chip with its page, which you can
+  click to jump back to it. **Shift+Enter** makes a newline; **Enter** sends;
+  **Esc** stops a reply. When the agent asks to run a command or edit a file,
+  the chat shows the request with the agent's own choices. Type **/** for the
+  agent's commands; ones that need its own interface open the terminal.
 - The **keyboard button at the right of the top bar** lists all shortcuts and lets you rebind
   them (click a shortcut, press the new keys). Handy one: **⇧⌘T** folds or
   expands every group in the paper list at once.
@@ -83,10 +92,11 @@ after installing, press any key in the pane to retry.
 
 ## If something looks stuck
 
-- *"claude CLI not found on PATH"* in the assistant pane → do step 2, then
-  press any key in the pane.
-- *"Exited"* in the assistant pane's header → press **Restart** there (or any
-  key in the pane) to start the session again.
+- *"Claude Code is not installed"* in the chat → do step 2, then press **+**
+  (New chat). In the terminal the same thing reads *"claude CLI not found on
+  PATH"*; press any key there to retry.
+- *"Stopped"* or *"Exited"* in the assistant pane's header → press **Restart**
+  there to start the session again (in the terminal, any key does it too).
 - The assistant name in the assistant pane's header switches to the other CLI;
   it asks first, because switching restarts the session and discards the
   current conversation.
