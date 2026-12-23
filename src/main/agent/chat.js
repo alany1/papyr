@@ -122,7 +122,7 @@ function create(send) {
         if (queued) return false;
         queued = { text, opts };
         driver.interrupt('superseded');
-        return true;
+        return 'queued';
       }
       return driver.send(text, opts) !== false;
     },

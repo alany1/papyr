@@ -860,6 +860,8 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
 }
 /* sent while a reply was still running: it goes out once that reply stops */
 .msg.user.queued { opacity: 0.6; }
+.msg.user.unsent { opacity: .6; }
+.msg-unsent { color: var(--mid); font-size: 12px; margin-top: 4px; }
 .msg-quote {
   display: block;
   margin: 2px 0 7px;

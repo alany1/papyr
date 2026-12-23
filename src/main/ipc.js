@@ -395,7 +395,8 @@ function register(h) {
   ipcMain.handle('chat:send', (e, text, opts) => {
     if (typeof text !== 'string' || !text.trim()) return { ok: false };
     const skillPath = opts && typeof opts.skillPath === 'string' ? opts.skillPath : undefined;
-    return { ok: S(e).chat.send(text, { skillPath }) };
+    const sent = S(e).chat.send(text, { skillPath });
+    return { ok: Boolean(sent), queued: sent === 'queued' };
   });
 
   ipcMain.handle('chat:answer', (e, id, choice) => ({ ok: S(e).chat.answer(String(id), String(choice)) }));

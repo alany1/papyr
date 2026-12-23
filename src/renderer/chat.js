@@ -407,17 +407,23 @@ const ChatPane = (() => {
   // A message sent while a reply runs waits for that reply to stop; if it
   // never goes out, it comes back to the composer with its quotes.
   let waiting = null;
+  // Its words and quotes go back together: into an empty composer, or, when
+  // a newer draft is there, they stay in the log marked as not sent.
   function restoreWaiting() {
     if (!waiting) return;
     const { bubble, text, quotes } = waiting;
     waiting = null;
-    bubble.remove();
-    chips = [...quotes.filter((q) => !chips.includes(q)), ...chips];
-    renderChips();
-    if (!input().value.trim()) {
-      input().value = text;
-      autosize();
+    if (input().value.trim() || chips.length) {
+      bubble.classList.remove('queued');
+      bubble.classList.add('unsent');
+      bubble.append(el('div', 'msg-unsent', 'Not sent'));
+      return;
     }
+    bubble.remove();
+    chips = quotes.slice();
+    renderChips();
+    input().value = text;
+    autosize();
   }
 
   async function send() {
@@ -433,15 +439,15 @@ const ChatPane = (() => {
       hooks.openTerminal(text);
       return;
     }
-    // A command stays first, so the agent still reads it as one; quotes go
-    // after it only for a command that takes words, and otherwise stay as
-    // chips for the next message.
-    const takesQuotes = !slash || Boolean(command && (command.skillPath || command.hint));
+    // A command stays first, so the agent still reads it as one. Only a skill
+    // takes a passage as its words; another command's hint (a model, a
+    // session name, compaction instructions) is no place for a quote, which
+    // stays a chip for the next message.
+    const takesQuotes = !slash || Boolean(command && command.skillPath);
     const quotes = takesQuotes ? chips.slice() : [];
     const quoted = quotes.map((c) => `"${c.text}" (${c.source})`).join('\n');
     const message = slash ? [text, quoted].filter(Boolean).join('\n\n') : [quoted, text].filter(Boolean).join('\n\n');
     closeMenu();
-    const queuing = state === 'busy';
     const bubble = userMessage(text, quotes);
     sending = true;
     let res = null;
@@ -454,7 +460,7 @@ const ChatPane = (() => {
       bubble.remove();
       return;
     }
-    if (queuing) {
+    if (res.queued) {
       bubble.classList.add('queued');
       waiting = { bubble, text, quotes };
     }
