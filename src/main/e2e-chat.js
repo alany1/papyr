@@ -395,6 +395,26 @@ async function run(win) {
           && document.getElementById('term-status').textContent === 'Stopped'; })()`), await status());
       setMode('');
 
+      // A session recorded from the real claude replays the same way.
+      setMode('recorded');
+      await js(`document.getElementById('chat-new').click()`);
+      await waitUntil(() => starts('claude').slice(-1)[0].mode === 'recorded');
+      await ready();
+      await say('Read paper.md and state its loss as a LaTeX formula, then explain it in two sentences.');
+      check('a recorded Claude reply renders its math and reads once', await waitFor(`(() => { const r = ${lastReply};
+        const t = r && r.querySelector('.md').textContent;
+        return !!r && !r.classList.contains('streaming') && !!r.querySelector('.md .katex-display')
+          && t.split('Visible patches contribute nothing').length === 2; })()`, 8000), await js(`${lastReply}?.textContent`));
+      await ready();
+      await say('Create a file named summary.md in this folder containing one line: "MAE masks 75% of patches."');
+      check('a recorded Claude edit asks first, naming the file', await waitFor(`(document.querySelector('.approval:not(.resolved) .approval-detail')?.textContent || '').includes('/tmp/papyr-fixture/summary.md')`),
+        await js(`document.querySelector('.approval:not(.resolved)')?.textContent`));
+      await js(`document.querySelector('.approval:not(.resolved) button[data-choice="allow"]').click()`);
+      check('the recorded Claude reply follows the allowed edit', await waitFor(`${lastReply}.querySelector('.md').textContent.includes('I created summary.md')`, 8000),
+        await js(`${lastReply}?.textContent`));
+      await ready();
+      setMode('');
+
       // Codex, through the same pane.
       await js(`document.getElementById('assistant-switch').click()`);
       await js(`document.getElementById('assistant-confirm-yes').click()`);
@@ -465,6 +485,24 @@ async function run(win) {
       await js(`window.papyr.chat.send('Go on', {}).then(() => window.papyr.chat.interrupt())`);
       check('Esc before the turn has an id stops it when the id arrives', await waitUntil(() => readLog('codex').some((e) => e.pid === latePid && e.in && e.in.method === 'turn/interrupt' && e.in.params.turnId === 't10'))
         && await ready(), JSON.stringify({ methods: readLog('codex').filter((e) => e.pid === latePid && e.in).map((e) => e.in.method) }));
+      setMode('');
+
+      // A session recorded from the real codex: its \[…\] math renders, and
+      // a command it ran without asking shows as a step.
+      setMode('recorded');
+      await js(`document.getElementById('chat-new').click()`);
+      await waitUntil(() => starts('codex').slice(-1)[0].mode === 'recorded');
+      await ready();
+      await say('Read paper.md and state its loss as a LaTeX formula, then explain it in two sentences.');
+      check('a recorded Codex reply renders its bracketed math', await waitFor(`(() => { const r = ${lastReply};
+        return !!r && !r.classList.contains('streaming') && !!r.querySelector('.md .katex-display') && !!r.querySelector('.md .katex:not(.katex-display .katex)')
+          && !r.querySelector('.md').textContent.includes('\\\\['); })()`, 8000), await js(`${lastReply}?.textContent`));
+      await ready();
+      await say('Create a file named summary.md in this folder containing one line: "MAE masks 75% of patches."');
+      check('a recorded Codex command shows as a step of its reply', await waitFor(`(() => { const r = ${lastReply};
+        return !!r && !r.classList.contains('streaming') && /Ran 1 command/.test(r.querySelector('.sum')?.textContent || '')
+          && r.querySelector('.md').textContent.includes('Created summary.md'); })()`, 8000), await js(`${lastReply}?.textContent`));
+      await ready();
       setMode('');
 
       // A signed-out agent: a notice with the terminal one click away.

@@ -180,7 +180,8 @@ app picks the new file up through its watcher.
   The chat view's suite (`src/main/e2e-chat.js`) runs after it against stand-in `claude`
   and `codex` programs (`scripts/standins`) that replay sessions from
   `scripts/standins/fixtures`, so no test signs in or calls a model. The fixtures are
-  written by `node scripts/standins/synthetic.js`; `scripts/standins/record.js` records a
-  real session against an installed agent in an empty folder, for reading before it is
-  kept as a fixture.
+  written by `node scripts/standins/synthetic.js`, except `claude-recorded` and
+  `codex-recorded`, which `scripts/standins/record.js` recorded from the real programs in an
+  empty folder (it keeps only what the replay reads, with synthetic ids and no local paths,
+  for reading before it is kept).
 - If node-pty complains about `NODE_MODULE_VERSION`, run `npm run rebuild`.

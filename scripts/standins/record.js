@@ -195,7 +195,7 @@ function keepClaude(m) {
   return null;
 }
 
-const CODEX_NOTES = new Set(['turn/started', 'turn/completed', 'item/started', 'item/completed', 'item/agentMessage/delta', 'serverRequest/resolved', 'error']);
+const CODEX_NOTES = new Set(['skills/changed', 'turn/started', 'turn/completed', 'item/started', 'item/completed', 'item/agentMessage/delta', 'serverRequest/resolved', 'error']);
 function keepCodex(m, d) {
   if (m.method && m.id === undefined) {
     if (d !== 'in' && !CODEX_NOTES.has(m.method)) return null;
