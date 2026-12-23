@@ -52,14 +52,18 @@ if (agent === '--wrap') {
 }
 
 if (!['claude', 'codex'].includes(agent) || !real || !work) {
-  console.error('usage: record.js claude|codex <real program> <empty work folder>');
+  console.error('usage: record.js claude|codex <real program> <empty work folder>\n'
+    + '       record.js claude|codex --rescrub <work folder>  (rewrite the recording from its raw log)');
   process.exit(2);
 }
 
 const raw = path.join(work, `${agent}.raw.jsonl`);
+const realWork = fs.realpathSync(work);
+const out = path.join(work, `${agent}.jsonl`);
+const rescrub = real === '--rescrub';
 const wrapper = path.join(work, `${agent}-recorder`);
-fs.writeFileSync(wrapper, `#!/bin/sh\nexec "${process.execPath}" "${__filename}" --wrap "${real}" "${raw}" "$@"\n`, { mode: 0o755 });
-fs.writeFileSync(path.join(work, 'paper.md'), [
+if (!rescrub) fs.writeFileSync(wrapper, `#!/bin/sh\nexec "${process.execPath}" "${__filename}" --wrap "${real}" "${raw}" "$@"\n`, { mode: 0o755 });
+if (!rescrub) fs.writeFileSync(path.join(work, 'paper.md'), [
   '# Masked autoencoders',
   '',
   'We mask a large random subset of image patches (75%) and reconstruct the',
@@ -91,7 +95,6 @@ const until = (test, ms = 240000) => new Promise((resolve, reject) => {
   waiter = { test, resolve: (ev) => { clearTimeout(timer); resolve(ev); } };
 });
 
-const realWork = fs.realpathSync(work);
 const inWork = (name) => (p) => typeof p === 'string' && [path.join(work, name), path.join(realWork, name)].includes(path.resolve(work, p));
 // The one request allowed: creating summary.md here, nothing wider.
 const isSummaryWrite = (ev) => ev.type === 'approval' && ev.turn === 2
@@ -100,7 +103,7 @@ const isSummaryWrite = (ev) => ev.type === 'approval' && ev.turn === 2
 const isExtraWrite = (ev) => ev.type === 'approval' && ev.turn === 3
   && ['Write', 'Edit'].includes(ev.tool) && Array.isArray(ev.files) && ev.files.length === 1 && inWork('extra.md')(ev.files[0]);
 
-(async () => {
+if (!rescrub) (async () => {
   driver = require(path.join('..', '..', 'src', 'main', 'agent', `${agent}.js`)).create({
     bin: wrapper, env: { ...process.env }, cwd: work, resume: null, emit,
   });
@@ -139,7 +142,6 @@ const isExtraWrite = (ev) => ev.type === 'approval' && ev.turn === 3
   stopIfRefused();
 
   await driver.stop();
-  const out = path.join(work, `${agent}.jsonl`);
   fs.writeFileSync(out, scrub(fs.readFileSync(raw, 'utf8'), work));
   console.log(`wrote ${out}\nRead it whole, then copy it to scripts/standins/fixtures/ if nothing personal is left.`);
   process.exit(0);
@@ -174,10 +176,20 @@ function keepClaude(m) {
   }
   if (m.type === 'system' && m.subtype === 'init') return { ...base, cwd: m.cwd, model: 'claude-model', permissionMode: m.permissionMode, claude_code_version: m.claude_code_version, tools: [], slash_commands: (m.slash_commands || []).filter((c) => BUILTIN.has(c)) };
   if (m.type === 'system') return null; // other system notes (commands_changed, hooks, status) are not replayed
-  if (m.type === 'stream_event') return { ...base, event: m.event };
+  if (m.type === 'stream_event') {
+    // A tool's input streams in pieces that can split a path where no swap
+    // can find it, and the drivers read the input only from the finished
+    // message; signatures are opaque to the replay.
+    const t = m.event?.delta?.type;
+    if (t === 'input_json_delta' || t === 'signature_delta') return null;
+    return { ...base, event: m.event };
+  }
   if (m.type === 'assistant' || m.type === 'user') {
     const msg = m.message || {};
-    return { ...base, ...pick(m, ['error']), message: pick(msg, ['id', 'role', 'content', 'stop_reason']) };
+    const content = Array.isArray(msg.content)
+      ? msg.content.map((b) => (b && b.type === 'thinking' ? { ...b, signature: 'sig' } : b))
+      : msg.content;
+    return { ...base, ...pick(m, ['error']), message: { ...pick(msg, ['id', 'role', 'stop_reason']), content } };
   }
   if (m.type === 'result') return { ...base, ...pick(m, ['is_error', 'errors', 'result', 'duration_ms', 'num_turns']) };
   return null;
@@ -235,9 +247,31 @@ function scrub(text, workDir) {
   const swaps = [[realWork, '/tmp/papyr-fixture'], [workDir, '/tmp/papyr-fixture'], [os.homedir(), '/home/user'], [os.userInfo().username, 'user']];
   const ids = synthIds();
   const keep = agent === 'claude' ? keepClaude : keepCodex;
-  return text.split('\n').filter(Boolean).map((line) => {
+  const kept = text.split('\n').filter(Boolean).map((line) => {
     const entry = JSON.parse(line);
     const m = keep(entry.m, entry.d);
-    return m ? JSON.stringify({ d: entry.d, m: scrubValue(m, swaps, ids) }) : null;
-  }).filter(Boolean).join('\n') + '\n';
+    return m ? { d: entry.d, m: scrubValue(m, swaps, ids) } : null;
+  }).filter(Boolean);
+  // Streamed text arrives in pieces, and a swap cannot see a path split
+  // between two of them: join each stream and refuse the recording if one
+  // still holds anything the swaps replace.
+  const streams = new Map();
+  for (const { m } of kept) {
+    const piece = m.event?.delta?.text ?? m.event?.delta?.thinking ?? (m.method === 'item/agentMessage/delta' ? m.params?.delta : undefined);
+    if (typeof piece !== 'string') continue;
+    const key = m.method ? m.params?.itemId : `${m.session_id}:${m.event.index}`;
+    streams.set(key, (streams.get(key) || '') + piece);
+  }
+  const fragments = swaps.map(([from]) => from).filter((f) => f && f.length > 2);
+  for (const joined of streams.values()) {
+    const hit = fragments.find((f) => joined.includes(f));
+    if (hit) throw new Error('a streamed reply still names a local path or the user name; not writing the recording');
+  }
+  return kept.map((e) => JSON.stringify(e)).join('\n') + '\n';
+}
+
+// Runs last: scrub reads constants defined above.
+if (rescrub) {
+  fs.writeFileSync(out, scrub(fs.readFileSync(raw, 'utf8'), work));
+  console.log(`wrote ${out}`);
 }

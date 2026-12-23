@@ -196,6 +196,24 @@ const MAKERS = {
     OUT({ method: 'item/completed', params: { threadId: T, turnId: 't9', item: { type: 'agentMessage', id: 'm9', text } } });
     OUT({ method: 'turn/completed', params: { threadId: T, turn: { id: 't9', status: 'completed', items: [], error: null } } });
   },
+  // the turn's id comes late, so a stop asked for before it must wait for it
+  'codex-late-turn': () => {
+    const T = '0199a213-0000-7000-8000-000000000002';
+    codexOpen();
+    IN({ id: 3, method: 'thread/start', params: {} });
+    OUT({ id: 3, result: { thread: { id: T, cwd: W }, model: 'codex-model', approvalPolicy: 'on-request', cwd: W } });
+    IN({ id: 4, method: 'skills/list', params: {} });
+    OUT({ id: 4, result: { data: [{ cwd: W, skills: [], errors: [] }] } });
+    IN({ id: 5, method: 'turn/start', params: {} });
+    for (let i = 0; i < 40; i++) OUT({ method: 'thread/tokenUsage/updated', params: { threadId: T } });
+    OUT({ id: 5, result: { turn: { id: 't10', status: 'inProgress', items: [] } } });
+    OUT({ method: 'turn/started', params: { threadId: T, turn: { id: 't10', status: 'inProgress', items: [] } } });
+    OUT({ method: 'item/started', params: { threadId: T, turnId: 't10', item: { type: 'agentMessage', id: 'm10', text: '' } } });
+    for (const w of words('This reply should have been stopped before it began. '.repeat(40))) OUT({ method: 'item/agentMessage/delta', params: { threadId: T, turnId: 't10', itemId: 'm10', delta: w } });
+    IN({ id: 6, method: 'turn/interrupt', params: {} });
+    OUT({ id: 6, result: {} });
+    OUT({ method: 'turn/completed', params: { threadId: T, turn: { id: 't10', status: 'interrupted', items: [], error: null } } });
+  },
   // the thread cannot be resumed
   'codex-resume-fails': () => {
     codexOpen();

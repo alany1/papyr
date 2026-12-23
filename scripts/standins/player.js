@@ -119,8 +119,18 @@ function onLine(line) {
   pump();
 }
 
+// Like the real programs, which save the session before they go, the
+// stand-in takes a moment to exit once its input closes or it is told to
+// stop, so a client that does not wait for the exit is caught starting the
+// next program too early.
+const LINGER = Number(process.env.PAPYR_STANDIN_EXIT_MS || 400);
+const leave = () => setTimeout(() => process.exit(0), Math.max(LINGER, GAP * (queue.length + 1)));
 readline.createInterface({ input: process.stdin }).on('line', onLine);
 process.stdin.on('end', () => {
   log({ end: true });
-  setTimeout(() => process.exit(0), GAP * (queue.length + 1));
+  leave();
+});
+process.on('SIGTERM', () => {
+  log({ term: true });
+  leave();
 });

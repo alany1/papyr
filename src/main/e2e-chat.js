@@ -58,6 +58,13 @@ const setMode = (mode) => {
 const ptyLog = process.env.PAPYR_E2E_PTY_LOG;
 const ptyCmds = () => (fs.existsSync(`${ptyLog}.cmds`) ? fs.readFileSync(`${ptyLog}.cmds`, 'utf8').trim().split('\n').filter(Boolean) : []);
 const ptyTyped = () => (fs.existsSync(ptyLog) ? fs.readFileSync(ptyLog, 'utf8') : '');
+// Whether the terminal launched by the nth command has exited (the stand-in
+// shell logs its exit).
+const ptyExited = (n) => {
+  const pid = (ptyCmds()[n] || '').split(' ')[0];
+  const lines = fs.existsSync(`${ptyLog}.starts`) ? fs.readFileSync(`${ptyLog}.starts`, 'utf8').split('\n') : [];
+  return !!pid && lines.includes(`exit ${pid}`);
+};
 
 // Three pages, each saying which it is.
 function minimalPdf() {
@@ -296,7 +303,9 @@ async function run(win) {
       // Back to the chat: the conversation the terminal had, and a follow-up
       // gets a reply of its own below the earlier ones.
       await js(`document.getElementById('view-chat').click()`);
-      check('Chat resumes the terminal\'s session headless', await waitUntil(() => starts('claude').length === 2)
+      const resumedHeadless = await waitUntil(() => starts('claude').length === 2);
+      check('the terminal has exited before the headless agent starts', resumedHeadless && ptyExited(0));
+      check('Chat resumes the terminal\'s session headless', resumedHeadless
         && resumes(starts('claude')[1], session), JSON.stringify(starts('claude')[1]));
       check('the earlier replies stay, marked where the terminal took over', await waitFor(`(() => {
         const d = [...document.querySelectorAll('#chat-log .chat-divider')].map((x) => x.textContent);
@@ -330,13 +339,18 @@ async function run(win) {
       await js(`document.getElementById('chat-new').click()`);
       await waitUntil(() => starts('claude').length === 5);
       await ready();
+      // The new chat replays the same request, under the same id the agent
+      // gave it: only the chat it belongs to tells the two apart.
+      await say('Write a.md');
+      await waitFor(`!!document.querySelector('.approval:not(.resolved)')`);
       const lateAnswer = await js(`window.papyr.chat.answer(${JSON.stringify(oldId)}, 'allow')`);
-      check('a request from an ended chat cannot be answered', lateAnswer && lateAnswer.ok === false, JSON.stringify(lateAnswer));
+      const newPid = starts('claude').slice(-1)[0].pid;
+      check('a request from an ended chat cannot be answered', lateAnswer && lateAnswer.ok === false
+        && !readLog('claude').some((e) => e.pid === newPid && e.in && e.in.type === 'control_response')
+        && await js(`!!document.querySelector('.approval:not(.resolved)')`), JSON.stringify(lateAnswer));
 
       // Two messages sent during one request: the first is taken, the second
       // refused rather than lost.
-      await say('Write a.md');
-      await waitFor(`!!document.querySelector('.approval:not(.resolved)')`);
       const both = await js(`Promise.all([window.papyr.chat.send('one', {}), window.papyr.chat.send('two', {})])`);
       check('a second message while one waits is refused, not dropped', both[0].ok === true && both[1].ok === false, JSON.stringify(both));
       await waitUntil(() => userLines('claude').slice(-1)[0] === 'one');
@@ -440,6 +454,17 @@ async function run(win) {
       await js(`document.getElementById('term-restart').click()`);
       check('Restart tries the same thread again', await waitUntil(() => libraryLog('codex').filter((e) => e.in && e.in.method === 'thread/resume').length === resumesBefore + 1)
         && libraryLog('codex').filter((e) => e.in && e.in.method === 'thread/resume').pop().in.params.threadId === thread && await ready());
+
+      // Esc before Codex has named the turn still stops it once it does.
+      setMode('late-turn');
+      await js(`document.getElementById('chat-new').click()`);
+      await waitUntil(() => libraryLog('codex').filter((e) => e.in && e.in.method === 'thread/start').length >= 1
+        && starts('codex').slice(-1)[0].mode === 'late-turn');
+      await ready();
+      const latePid = starts('codex').slice(-1)[0].pid;
+      await js(`window.papyr.chat.send('Go on', {}).then(() => window.papyr.chat.interrupt())`);
+      check('Esc before the turn has an id stops it when the id arrives', await waitUntil(() => readLog('codex').some((e) => e.pid === latePid && e.in && e.in.method === 'turn/interrupt' && e.in.params.turnId === 't10'))
+        && await ready(), JSON.stringify({ methods: readLog('codex').filter((e) => e.pid === latePid && e.in).map((e) => e.in.method) }));
       setMode('');
 
       // A signed-out agent: a notice with the terminal one click away.
