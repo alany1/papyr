@@ -405,7 +405,7 @@ const ChatPane = (() => {
   // and stays in the composer with its quotes.
   let sending = false;
   // A message sent while a reply runs waits for that reply to stop; if it
-  // never goes out, it comes back to the composer with its quotes.
+  // never goes out, see restoreWaiting.
   let waiting = null;
   // Its words and quotes go back together: into an empty composer, or, when
   // a newer draft is there, they stay in the log marked as not sent.

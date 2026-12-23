@@ -196,7 +196,6 @@ const MAKERS = {
     OUT({ method: 'item/completed', params: { threadId: T, turnId: 't9', item: { type: 'agentMessage', id: 'm9', text } } });
     OUT({ method: 'turn/completed', params: { threadId: T, turn: { id: 't9', status: 'completed', items: [], error: null } } });
   },
-  // the turn's id comes late, so a stop asked for before it must wait for it
   'codex-rejected': () => {
     // a first message Codex refuses: the thread is never saved
     const T = '0199a213-0000-7000-8000-000000000004';
@@ -208,6 +207,7 @@ const MAKERS = {
     IN({ id: 5, method: 'turn/start', params: {} });
     OUT({ id: 5, error: { code: -32600, message: 'turn rejected' } });
   },
+  // the turn's id comes late, so a stop asked for before it must wait for it
   'codex-late-turn': () => {
     const T = '0199a213-0000-7000-8000-000000000002';
     codexOpen();

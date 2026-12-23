@@ -165,9 +165,11 @@ into the editor live, and never clobber unsaved typing (you get a Reload / Keep 
   (`trustedFolders`, by real path); the terminal keeps Claude's own trust prompt. Codex is
   started in the folder and applies its own folder rules there, as in the terminal.
 - A message sent while a reply runs waits for that reply to stop; if the chat stops first
-  (a switch to the terminal, for example), the message comes back to the message box with
-  its quotes. A slash command always goes first; quotes go with it only for a command that
-  takes words, and otherwise stay as chips.
+  (a switch to the terminal, for example), the message comes back to an empty message box
+  with its quotes. If you have started a newer message there, the waiting one stays in the
+  chat marked "Not sent", with its quotes. A slash command always goes first; quotes go
+  with it only for a skill, and stay as chips for any other command, even one that takes
+  words such as a model name or compaction instructions.
 - Each kind of window remembers its last view (`ui.assistantView` /
   `workspaceUi.assistantView`: `chat` or `terminal`). Two optional config keys set how the
   chat draws replies: `agentView.toolActivity` (`one-line-per-reply`, the default, or

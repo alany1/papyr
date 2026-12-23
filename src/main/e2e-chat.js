@@ -309,8 +309,9 @@ async function run(win) {
       check('/ lists the agent\'s commands and an Opens the terminal group', menu.shown
         && menu.groups.join('|') === 'Commands|Opens the terminal' && menu.names.includes('/compact') && menu.names.includes('/login'), JSON.stringify(menu));
       await capture('chat-slash-menu-light-1440');
-      // A quote waiting as a chip does not go with a command that takes no
-      // words: the command goes alone, first, and the chip stays.
+      // A quote waiting as a chip goes only with a skill: /compact, whose
+      // optional words are compaction instructions, goes alone, and the chip
+      // stays.
       await js(`window.postMessage({ type: 'papyr-quote', text: 'mask a large random subset', page: 1 }, '*')`);
       await waitFor(`document.querySelectorAll('#chat-chips .chip').length === 1`);
       await js(`(() => { const box = document.getElementById('chat-input'); box.value = '/compact'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
