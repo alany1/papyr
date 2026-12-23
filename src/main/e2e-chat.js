@@ -1,0 +1,992 @@
+// End-to-end suite for the assistant pane's chat view, enabled with
+// PAPYR_E2E=<results.json> and PAPYR_E2E_SUITE=chat (scripts/e2e.sh runs it
+// after the main suite). The agents are the stand-ins in scripts/standins,
+// which replay fixture sessions written to the claude and codex protocols
+// (synthetic.js); no model, sign-in or network is used. PAPYR_E2E_CHAT_PHASE
+// picks the launch:
+//
+//   first   a fresh config: chat is the default view, a conversation runs end
+//           to end, the terminal takes it over and hands it back
+//   second  the same config relaunched: the remembered view and a fresh chat
+//
+// With PAPYR_E2E_CAPTURES=<folder> it also saves pictures of the pane.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { app, BrowserWindow } = require('electron');
+const config = require('./config');
+const sessions = require('./sessions');
+const locate = require('./agent/locate');
+
+const STANDINS = path.join(__dirname, '..', '..', 'scripts', 'standins');
+const standinDir = process.env.PAPYR_STANDIN_DIR;
+const phase = process.env.PAPYR_E2E_CHAT_PHASE || 'first';
+const captures = process.env.PAPYR_E2E_CAPTURES || '';
+const bins = { claude: path.join(STANDINS, 'claude'), codex: path.join(STANDINS, 'codex') };
+locate.setForTests({ path: process.env.PATH, bins });
+// The SDK lists earlier sessions from Claude Code's config folder; keep that
+// read inside the test's own folder.
+process.env.CLAUDE_CONFIG_DIR = path.join(standinDir, 'claude-config');
+
+const foreground = [];
+app.on('did-become-active', () => foreground.push('app activated'));
+app.on('browser-window-created', (_event, win) => {
+  if (win.isVisible() || win.isFocused() || win.isFocusable?.()) {
+    foreground.push(`window ${win.id} started visible or focusable`);
+  }
+  win.on('show', () => foreground.push(`window ${win.id} shown`));
+  win.on('focus', () => foreground.push(`window ${win.id} focused`));
+});
+const visibleNow = (when) => {
+  for (const w of BrowserWindow.getAllWindows()) if (w.isVisible()) foreground.push(`window ${w.id} visible ${when}`);
+};
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const readLog = (agent) => {
+  const file = path.join(standinDir, `${agent}.log`);
+  if (!fs.existsSync(file)) return [];
+  return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+};
+// Starts in one folder: the library window's agent, not the workspace's.
+const starts = (agent, cwd = libraryDir) => readLog(agent).filter((e) => e.start && e.cwd === cwd);
+// What the library window's agent processes received.
+const libraryLog = (agent) => {
+  const pids = new Set(starts(agent).map((e) => e.pid));
+  return readLog(agent).filter((e) => pids.has(e.pid));
+};
+let libraryDir = null;
+const resumes = (start, id) => !!start && start.args.some((a) => a === `--resume=${id}` || a === id);
+const setMode = (mode) => {
+  const file = path.join(standinDir, 'mode');
+  if (mode) fs.writeFileSync(file, mode);
+  else fs.rmSync(file, { force: true });
+};
+const ptyLog = process.env.PAPYR_E2E_PTY_LOG;
+const ptyCmds = () => (fs.existsSync(`${ptyLog}.cmds`) ? fs.readFileSync(`${ptyLog}.cmds`, 'utf8').trim().split('\n').filter(Boolean) : []);
+const ptyTyped = () => (fs.existsSync(ptyLog) ? fs.readFileSync(ptyLog, 'utf8') : '');
+// Whether the shell launched by the nth command is gone. Signal 0 only asks
+// whether the process exists; nothing is sent to it.
+const ptyGone = (n) => {
+  const pid = Number((ptyCmds()[n] || '').split(' ')[0]);
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch {
+    return true;
+  }
+};
+
+// Three pages, each saying which it is.
+function minimalPdf() {
+  const pages = [1, 2, 3];
+  const objs = [
+    '<</Type/Catalog/Pages 2 0 R>>',
+    `<</Type/Pages/Kids[${pages.map((n) => `${2 + n} 0 R`).join(' ')}]/Count ${pages.length}>>`,
+    ...pages.map((n) => `<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents ${6 + n} 0 R/Resources<</Font<</F1 6 0 R>>>>>>`),
+    '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>',
+    ...pages.map((n) => {
+      const body = `BT /F1 12 Tf 72 700 Td (Masked autoencoders page ${n}) Tj ET`;
+      return `<</Length ${body.length}>>stream\n${body}\nendstream`;
+    }),
+  ];
+  let out = '%PDF-1.4\n';
+  const offsets = [];
+  objs.forEach((o, i) => {
+    offsets.push(out.length);
+    out += `${i + 1} 0 obj${o}endobj\n`;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+  for (const off of offsets) out += `${String(off).padStart(10, '0')} 00000 n \n`;
+  out += `trailer<</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out);
+}
+
+async function run(win) {
+  const results = [];
+  const check = (name, ok, detail = '') => results.push({ name, ok: !!ok, detail: String(detail) });
+  const js = (code) => win.webContents.executeJavaScript(code, true);
+  const waitFor = async (code, timeoutMs = 6000) => {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      if (await js(code)) return true;
+      if (Date.now() > deadline) return false;
+      await sleep(100);
+    }
+  };
+  const waitUntil = async (fn, timeoutMs = 6000) => {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      if (fn()) return true;
+      if (Date.now() > deadline) return false;
+      await sleep(100);
+    }
+  };
+  const capture = async (name) => {
+    if (!captures) return;
+    await sleep(400);
+    visibleNow(`at picture ${name}`);
+    const image = await win.webContents.capturePage();
+    fs.writeFileSync(path.join(captures, `${name}.png`), image.toPNG());
+  };
+  const setTheme = (t) => js(`window.papyr.setTheme('${t}')`);
+  // Type into the composer and press Enter, as a person does.
+  const say = (text) => js(`(() => {
+    const box = document.getElementById('chat-input');
+    box.focus();
+    box.value = ${JSON.stringify(text)};
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  })()`);
+  const press = (key, target = 'chat-input') => js(`document.getElementById('${target}').dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true, cancelable: true }))`);
+  const status = () => js(`document.getElementById('term-status').textContent`);
+  // For a wait that ran out: watch up to 30 s more and say whether the
+  // launch came late or not at all. The check fails either way.
+  const lateness = async (arrived, since) => (await waitUntil(arrived, 30000)
+    ? `arrived late, ${Date.now() - since} ms after the click` : `still missing ${Date.now() - since} ms after the click`);
+  const ready = () => waitFor(`document.getElementById('term-status').textContent === 'Ready'`, 8000);
+  const userLines = (agent) => readLog(agent).filter((e) => e.in && e.in.type === 'user').map((e) => e.in.message.content);
+  const answers = (agent) => readLog(agent).filter((e) => e.in && e.in.type === 'control_response').map((e) => e.in.response.response);
+  const lastReply = `[...document.querySelectorAll('#chat-log .msg.agent')].pop()`;
+  const agentTexts = () => js(`[...document.querySelectorAll('#chat-log .msg.agent .md')].map((m) => m.textContent)`);
+  const viewerFrame = () => win.webContents.mainFrame.frames.find((f) => f.url.includes('pdfviewer/viewer.html'));
+
+  try {
+    const lib = config.get().libraryPath;
+    libraryDir = fs.realpathSync(lib);
+    const papers = path.join(lib, 'papers');
+    if (!fs.readdirSync(papers).some((f) => f.endsWith('.pdf'))) {
+      fs.writeFileSync(path.join(papers, 'Masked Autoencoders.pdf'), minimalPdf());
+    }
+    await waitFor(`!!document.querySelector('#paper-list li.paper')`, 8000);
+    await js(`document.querySelector('#paper-list li.paper').click()`);
+    await sleep(800);
+
+    if (phase === 'first') {
+      // Intent (the approved plan): the chat is the default view, the
+      // terminal one click away; nothing runs in a terminal until asked.
+      check('chat is the default view', await js(`(() => {
+        const pane = document.getElementById('term-pane');
+        return pane.classList.contains('view-chat') && !!document.getElementById('chat').offsetParent
+          && !document.getElementById('term').offsetParent
+          && document.getElementById('view-chat').getAttribute('aria-pressed') === 'true';
+      })()`));
+      // Claude is not started in a folder the user has not trusted: its
+      // settings there can run startup hooks and MCP servers unasked.
+      check('the chat asks before Claude loads a new folder\'s settings', await waitFor(`(() => { const n = document.getElementById('chat-notice');
+        return !n.hidden && n.dataset.kind === 'trust' && !document.getElementById('chat-notice-trust').hidden
+          && document.getElementById('term-status').textContent === 'Stopped'; })()`)
+        && starts('claude').length === 0, `${await js(`document.getElementById('chat-notice').textContent`)} :: ${starts('claude').length}`);
+      check('the prompt names the resolved folder it would trust', await js(`document.querySelector('#chat-notice .chat-notice-path')?.textContent`) === libraryDir,
+        await js(`document.querySelector('#chat-notice .chat-notice-path')?.textContent`));
+      // A yes is bound to the folder the prompt named: one for any other
+      // folder (as after the window moved on) trusts nothing and starts nothing.
+      const staleYes = await js(`window.papyr.chat.trust(${JSON.stringify(path.join(os.tmpdir(), 'papyr-other-folder'))})`);
+      check('a yes for another folder is refused', staleYes && staleYes.ok === false && !config.isTrustedFolder(libraryDir)
+        && (config.get().trustedFolders || []).length === 0 && starts('claude').length === 0, JSON.stringify(staleYes));
+      await js(`document.getElementById('chat-notice-trust').click()`);
+      check('the chat starts Claude Code headless and shows Ready', await ready(), await status());
+      check('the folder is remembered as trusted', config.isTrustedFolder(libraryDir));
+      // Written at once, so a quit straight after the yes still remembers it.
+      const onDisk = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'config.json'), 'utf8')).trustedFolders || [];
+      check('the trusted folder is saved to disk at once', onDisk.includes(libraryDir), JSON.stringify(onDisk));
+      check('Claude starts in the folder that was trusted', starts('claude').length === 1
+        && JSON.stringify(config.get().trustedFolders) === JSON.stringify([starts('claude')[0].cwd]), JSON.stringify(config.get().trustedFolders));
+      const first = starts('claude')[0];
+      check('headless Claude reads the user, project and local settings', first && first.args.includes('--setting-sources=user,project,local'), JSON.stringify(first && first.args));
+      check('a launch starts a fresh conversation', first && !first.args.some((a) => a.startsWith('--resume') || a.startsWith('--continue')), JSON.stringify(first && first.args));
+      check('no terminal is started in chat view', ptyCmds().length === 0, ptyCmds().join(' | '));
+
+      // Quote a real selection on page 2 of the paper: a chip with its page,
+      // which links back to that page.
+      await waitFor(`document.getElementById('page-label').textContent === '1 / 3'`, 8000);
+      await js(`document.getElementById('page-next').click()`);
+      await waitFor(`document.getElementById('page-label').textContent === '2 / 3'`);
+      const selectedOnPage = await viewerFrame()?.executeJavaScript(`(async () => {
+        for (let i = 0; i < 40; i++) {
+          const el = [...document.querySelectorAll('.page[data-page-number="2"] .textLayer span')]
+            .find((n) => n.isConnected && n.textContent.includes('page 2'));
+          if (el) {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            getSelection().removeAllRanges();
+            getSelection().addRange(range);
+            if (getSelection().toString()) return getSelection().toString();
+          }
+          await new Promise((r) => setTimeout(r, 150));
+        }
+        return '';
+      })()`);
+      await js(`document.getElementById('quote-btn').click()`);
+      check('a quote in chat view becomes a chip with its page', await waitFor(`(() => {
+        const chip = document.querySelector('#chat-chips .chip');
+        return !!chip && chip.querySelector('.chip-source').textContent === 'p.2' && chip.textContent.includes('Masked autoencoders page 2');
+      })()`), selectedOnPage);
+      await js(`document.getElementById('page-prev').click()`);
+      await waitFor(`document.getElementById('page-label').textContent === '1 / 3'`);
+      await js(`document.querySelector('#chat-chips .chip .page-link').click()`);
+      check('the chip\'s page link opens that page of the paper', await waitFor(`document.getElementById('page-label').textContent === '2 / 3'`),
+        await js(`document.getElementById('page-label').textContent`));
+      await say('Why so much masking?');
+      check('the message carries the quote and its source', await waitUntil(() => userLines('claude').length === 1)
+        && userLines('claude')[0] === '"Masked autoencoders page 2" (Masked Autoencoders, p.2)\n\nWhy so much masking?',
+      JSON.stringify(userLines('claude')));
+      check('the chip is cleared after sending', await js(`document.querySelectorAll('#chat-chips .chip').length === 0`));
+      // A link to a paper that has since left the library opens nothing and
+      // says so, rather than reopening a file that is gone.
+      const pdfPath = path.join(lib, 'papers', 'Masked Autoencoders.pdf');
+      const movedPath = path.join(lib, 'Masked Autoencoders.pdf');
+      await js(`document.getElementById('page-prev').click()`);
+      await waitFor(`document.getElementById('page-label').textContent === '1 / 3'`);
+      fs.renameSync(pdfPath, movedPath);
+      try {
+        await js(`document.querySelector('#chat-log .msg.user .quote-source.page-link').click()`);
+        check('a page link to a paper no longer in the library opens nothing and says so', await waitFor(`(() => {
+          const link = document.querySelector('#chat-log .msg.user .quote-source.page-link');
+          return link.disabled && /no longer in the library/.test(link.title); })()`)
+          && await js(`document.getElementById('page-label').textContent`) === '1 / 3',
+        await js(`document.querySelector('#chat-log .msg.user .quote-source.page-link').title + ' :: ' + document.getElementById('page-label').textContent`));
+      } finally {
+        fs.renameSync(movedPath, pdfPath);
+      }
+      check('the reply renders markdown and math', await waitFor(`(() => { const r = ${lastReply};
+        return !!r && !!r.querySelector('.md .katex') && !!r.querySelector('.md strong'); })()`, 8000));
+      check('text after a thinking block shows once', await waitFor(`(() => { const r = ${lastReply};
+        return !r.classList.contains('streaming') && r.querySelectorAll('.md .katex-display').length === 1
+          && r.querySelector('.md').textContent.split('Visible patches').length === 2; })()`),
+      await js(`${lastReply}.querySelector('.md').textContent`));
+      check('tool steps fold into one summary line per reply', await waitFor(`(() => { const r = ${lastReply};
+        const s = r && r.querySelector('details.steps');
+        return !!s && !s.hidden && !s.open && /^Read 1 file · \\d+ s$/.test(s.querySelector('.sum').textContent)
+          && s.querySelectorAll('.step').length === 1; })()`), await js(`${lastReply}?.querySelector('.sum')?.textContent`));
+      await ready();
+
+      // An approval, answered with the agent's own choices.
+      await say('Create summary.md');
+      check('an approval request shows Claude\'s own choices', await waitFor(`(() => {
+        const card = document.querySelector('.approval:not(.resolved)');
+        return !!card && [...card.querySelectorAll('button')].map((b) => b.textContent).join('|') === 'Allow|Allow edits for this chat|Deny';
+      })()`), await js(`[...document.querySelectorAll('.approval button')].map((b) => b.textContent).join('|')`));
+      check('the request shows the file and what it writes', await js(`(() => {
+        const d = document.querySelector('.approval:not(.resolved) .approval-detail')?.textContent || '';
+        return d.includes('/tmp/papyr-fixture/summary.md') && d.includes('MAE masks 75% of patches.'); })()`),
+      await js(`document.querySelector('.approval:not(.resolved) .approval-detail')?.textContent`));
+      check('a request leaves the focus in the composer', await js(`document.activeElement === document.getElementById('chat-input')`),
+        await js(`document.activeElement && (document.activeElement.id || document.activeElement.textContent)`));
+      await setTheme('light');
+      for (const [w, h] of [[1440, 860], [1024, 700]]) {
+        win.setContentSize(w, h);
+        await sleep(500);
+        await capture(`chat-approval-light-${w}`);
+        await setTheme('dark');
+        await capture(`chat-approval-dark-${w}`);
+        await setTheme('light');
+      }
+      win.setContentSize(1440, 860);
+      await js(`document.querySelector('.approval:not(.resolved) button[data-choice="allow"]').click()`);
+      check('Allow answers the request with allow', await waitUntil(() => answers('claude').some((r) => r.behavior === 'allow')), JSON.stringify(answers('claude')));
+      check('the answered request shows the choice', await waitFor(`(() => { const c = document.querySelector('.approval.resolved');
+        return !!c && c.classList.contains('allowed') && c.querySelector('.approval-outcome').textContent === 'Allow'; })()`));
+      await ready();
+
+      await say('Create extra.md');
+      await waitFor(`!!document.querySelector('.approval:not(.resolved)')`);
+      await js(`document.querySelector('.approval:not(.resolved) button[data-choice="deny"]').click()`);
+      check('Deny answers the request with deny', await waitUntil(() => answers('claude').filter((r) => r.behavior === 'deny').length === 1), JSON.stringify(answers('claude')));
+      check('a declined step is marked declined', await waitFor(`(() => { const r = ${lastReply};
+        return !!r.querySelector('.step.denied') && r.querySelector('.sum').textContent.startsWith('Declined 1'); })()`),
+      await js(`${lastReply}.querySelector('.sum')?.textContent`));
+      await ready();
+
+      // Esc stops a reply.
+      await say('Write a long essay');
+      await waitFor(`(() => { const r = ${lastReply}; return r.classList.contains('streaming') && r.querySelector('.md').textContent.length > 0; })()`);
+      check('the stop button replaces send while a reply runs', await js(`document.getElementById('chat-send').hidden && !document.getElementById('chat-stop').hidden`));
+      await press('Escape');
+      check('Esc sends an interrupt', await waitUntil(() => readLog('claude').some((e) => e.in && e.in.request && e.in.request.subtype === 'interrupt')));
+      check('the stopped reply says so and the chat is ready again', await waitFor(`(() => { const r = ${lastReply};
+        return !r.classList.contains('streaming') && r.querySelector('.msg-foot').textContent.startsWith('Stopped.'); })()`) && await ready());
+
+      // Slash commands: one the agent runs headless goes to the chat.
+      await js(`(() => { const box = document.getElementById('chat-input'); box.focus(); box.value = '/'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      const menu = await js(`(() => { const m = document.getElementById('slash-menu');
+        return { shown: !m.hidden, groups: [...m.querySelectorAll('.slash-group')].map((g) => g.textContent),
+          names: [...m.querySelectorAll('.slash-name')].map((n) => n.textContent) }; })()`);
+      check('/ lists the agent\'s commands and an Opens the terminal group', menu.shown
+        && menu.groups.join('|') === 'Commands|Opens the terminal' && menu.names.includes('/compact') && menu.names.includes('/login'), JSON.stringify(menu));
+      await capture('chat-slash-menu-light-1440');
+      // A quote waiting as a chip goes only with a skill: /compact, whose
+      // optional words are compaction instructions, goes alone, and the chip
+      // stays.
+      await js(`window.postMessage({ type: 'papyr-quote', text: 'mask a large random subset', page: 1 }, '*')`);
+      await waitFor(`document.querySelectorAll('#chat-chips .chip').length === 1`);
+      await js(`(() => { const box = document.getElementById('chat-input'); box.value = '/compact'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await js(`document.getElementById('chat-send').click()`);
+      check('a headless command is sent to the agent', await waitUntil(() => userLines('claude').slice(-1)[0] === '/compact')
+        && await waitFor(`${lastReply}.querySelector('.md').textContent.trim() === 'Conversation compacted.'`), JSON.stringify(userLines('claude').slice(-1)));
+      check('a command goes without the waiting quote, which stays a chip', userLines('claude').slice(-1)[0] === '/compact'
+        && await js(`document.querySelectorAll('#chat-chips .chip').length === 1`), JSON.stringify(userLines('claude').slice(-1)));
+      await js(`document.querySelector('#chat-chips .chip-remove').click()`);
+      await ready();
+
+      // A terminal-only command opens the terminal on the same session, once
+      // the headless agent has exited.
+      const repliesBefore = await agentTexts();
+      const session = sessions.byContents(win.webContents).chat.sessionId();
+      const chatPid = starts('claude').slice(-1)[0].pid;
+      // This terminal takes 6 s to exit once hung up, longer than Papyr
+      // waits before it ends a terminal outright.
+      const lingerBefore = process.env.PAPYR_E2E_SHELL_EXIT_MS;
+      process.env.PAPYR_E2E_SHELL_EXIT_MS = '6000';
+      await js(`(() => { const box = document.getElementById('chat-input'); box.value = '/conf'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await press('Enter');
+      const opened = await waitUntil(() => ptyCmds().length === 1);
+      check('the headless agent has exited before the terminal starts', opened && readLog('claude').some((e) => e.exit && e.pid === chatPid),
+        JSON.stringify(readLog('claude').filter((e) => e.pid === chatPid && (e.end || e.exit))));
+      check('a terminal command opens the terminal on the same session', opened
+        && ptyCmds()[0].includes(`exec claude --resume ${session};`), `${session} :: ${ptyCmds().join(' | ')}`);
+      check('the terminal view shows, and the command is typed there', await js(`document.getElementById('term-pane').classList.contains('view-term')
+        && !!document.getElementById('term').offsetParent && !document.getElementById('chat').offsetParent`)
+        && await waitUntil(() => ptyTyped().includes('/config')), JSON.stringify(ptyTyped()));
+      check('the headless agent is stopped while the terminal runs', !sessions.byContents(win.webContents).chat.isRunning());
+      check('the view is remembered as terminal', config.uiFor('library').assistantView === 'terminal', config.uiFor('library').assistantView);
+      await capture('terminal-view-light-1440');
+
+      // Quotes in terminal view are typed, as before.
+      await js(`window.postMessage({ type: 'papyr-quote', text: 'reconstruct the missing pixels', page: 1 }, '*')`);
+      check('a quote in terminal view is typed into the terminal', await waitUntil(() => ptyTyped().includes('"reconstruct the missing pixels" (Masked Autoencoders, p.1) ')));
+
+      // Back to the chat: the conversation the terminal had, and a follow-up
+      // gets a reply of its own below the earlier ones.
+      const backToChat = Date.now();
+      await js(`document.getElementById('view-chat').click()`);
+      const resumedHeadless = await waitUntil(() => starts('claude').length === 2, 10000);
+      const tookMs = Date.now() - backToChat;
+      check('a terminal slow to exit is ended before the headless agent starts', resumedHeadless && ptyGone(0),
+        `${tookMs} ms, terminal gone: ${ptyGone(0)}, ${resumedHeadless ? 'started' : await lateness(() => starts('claude').length === 2, backToChat)}`);
+      if (lingerBefore === undefined) delete process.env.PAPYR_E2E_SHELL_EXIT_MS;
+      else process.env.PAPYR_E2E_SHELL_EXIT_MS = lingerBefore;
+      check('Chat resumes the terminal\'s session headless', resumedHeadless
+        && resumes(starts('claude')[1], session), `${tookMs} ms :: ${JSON.stringify(starts('claude')[1])}`);
+      check('the earlier replies stay, marked where the terminal took over', await waitFor(`(() => {
+        const d = [...document.querySelectorAll('#chat-log .chat-divider')].map((x) => x.textContent);
+        return d.includes('Continued from the terminal'); })()`)
+        && JSON.stringify(await agentTexts()) === JSON.stringify(repliesBefore), JSON.stringify(await agentTexts()));
+      check('the view is remembered as chat', config.uiFor('library').assistantView === 'chat');
+      await ready();
+      await say('And the encoder?');
+      check('a follow-up after the terminal is a new reply, earlier ones unchanged', await waitFor(`(() => { const r = ${lastReply};
+        return !r.classList.contains('streaming') && !!r.querySelector('.md .katex')
+          && r.previousElementSibling?.classList.contains('user'); })()`, 8000)
+        && JSON.stringify((await agentTexts()).slice(0, repliesBefore.length)) === JSON.stringify(repliesBefore)
+        && (await agentTexts()).length === repliesBefore.length + 1, JSON.stringify(await agentTexts()));
+      await ready();
+
+      // Terminal and straight back to Chat: the terminal never starts, and
+      // the chat comes back on its own conversation.
+      const ownSession = sessions.byContents(win.webContents).chat.sessionId();
+      const ptyBeforeFlip = ptyCmds().length;
+      const startsBeforeFlip = starts('claude').length;
+      const flipPty = sessions.byContents(win.webContents).pty;
+      const realPtyStart = flipPty.start;
+      let terminalLaunches = 0;
+      flipPty.start = (...args) => { terminalLaunches += 1; return realPtyStart.apply(flipPty, args); };
+      const flipAt = Date.now();
+      await js(`document.getElementById('view-term').click(); document.getElementById('view-chat').click();`);
+      const flipStarted = await waitUntil(() => starts('claude').length === startsBeforeFlip + 1);
+      const flipReady = flipStarted && await ready();
+      const flipInChat = await js(`document.getElementById('term-pane').classList.contains('view-chat')`);
+      check('Terminal then Chat at once starts no terminal and keeps the conversation', flipStarted && flipReady && terminalLaunches === 0
+        && ptyCmds().length === ptyBeforeFlip && resumes(starts('claude')[startsBeforeFlip], ownSession) && flipInChat,
+      `${flipStarted ? 'started' : await lateness(() => starts('claude').length === startsBeforeFlip + 1, flipAt)} :: ready ${flipReady} (${await status()}) :: chat view ${flipInChat}`
+        + ` :: ${terminalLaunches} terminal launches :: ${ownSession} :: ${JSON.stringify(starts('claude')[startsBeforeFlip] || null)}`);
+      flipPty.start = realPtyStart;
+
+      // New chat: a fresh conversation and an empty log. Terminal chosen
+      // before the new chat is ready opens fresh too, not the old one.
+      const ptyBeforeNew = ptyCmds().length;
+      await js(`document.getElementById('chat-new').click(); document.getElementById('view-term').click();`);
+      const newTerm = await waitUntil(() => ptyCmds().length === ptyBeforeNew + 1) && ptyCmds()[ptyBeforeNew];
+      check('Terminal right after New chat opens a fresh conversation', Boolean(newTerm) && Boolean(ownSession)
+        && !newTerm.includes(ownSession) && /exec claude;/.test(newTerm), `${ownSession} :: ${newTerm}`);
+      await js(`document.getElementById('view-chat').click()`);
+      check('New chat starts a fresh conversation', await waitUntil(() => starts('claude').length === 4)
+        && !starts('claude')[3].args.some((a) => a.startsWith('--resume')), JSON.stringify(starts('claude')[3]));
+      check('New chat clears the log', await js(`document.querySelectorAll('#chat-log .msg').length === 0`));
+      await ready();
+
+      // A request left open when its chat ends can no longer be answered.
+      setMode('supersede');
+      await js(`document.getElementById('chat-new').click()`);
+      await waitUntil(() => starts('claude').length === 5);
+      await ready();
+      await say('Write a.md');
+      await waitFor(`!!document.querySelector('.approval:not(.resolved)')`);
+      const oldId = await js(`document.querySelector('.approval:not(.resolved)').dataset.id`);
+      await js(`document.getElementById('chat-new').click()`);
+      await waitUntil(() => starts('claude').length === 6);
+      await ready();
+      // The new chat replays the same request, under the same id the agent
+      // gave it: only the chat it belongs to tells the two apart.
+      await say('Write a.md');
+      await waitFor(`!!document.querySelector('.approval:not(.resolved)')`);
+      const lateAnswer = await js(`window.papyr.chat.answer(${JSON.stringify(oldId)}, 'allow')`);
+      const newPid = starts('claude').slice(-1)[0].pid;
+      check('a request from an ended chat cannot be answered', lateAnswer && lateAnswer.ok === false
+        && !readLog('claude').some((e) => e.pid === newPid && e.in && e.in.type === 'control_response')
+        && await js(`!!document.querySelector('.approval:not(.resolved)')`), JSON.stringify(lateAnswer));
+
+      // Two messages sent during one request: the first is taken, the second
+      // refused rather than lost.
+      const both = await js(`Promise.all([window.papyr.chat.send('one', {}), window.papyr.chat.send('two', {})])`);
+      check('a second message while one waits is refused, not dropped', both[0].ok === true && both[1].ok === false, JSON.stringify(both));
+      await waitUntil(() => userLines('claude').slice(-1)[0] === 'one');
+      await ready();
+
+      // Sending while a request waits declines it and sends the message.
+      await js(`document.getElementById('chat-new').click()`);
+      await waitUntil(() => starts('claude').length === 7);
+      await ready();
+      await say('Write a.md');
+      await waitFor(`!!document.querySelector('.approval:not(.resolved)')`);
+      await say('Actually, just tell me briefly');
+      check('a message sent during a request declines it', await waitFor(`(() => { const c = [...document.querySelectorAll('.approval')].pop();
+        return c.classList.contains('denied') && c.querySelector('.approval-outcome').textContent === 'Declined: you sent a new message'; })()`));
+      check('the new message goes out after the reply stops', await waitUntil(() => userLines('claude').slice(-1)[0] === 'Actually, just tell me briefly')
+        && await waitFor(`${lastReply}.querySelector('.md').textContent.trim() === 'Sure, here is the short version.'`),
+      await js(`${lastReply}.querySelector('.md').textContent`));
+      await ready();
+
+      // Claude's question form is answered as unanswered, never as allowed.
+      setMode('question');
+      await js(`document.getElementById('chat-new').click()`);
+      await waitUntil(() => starts('claude').length === 8);
+      await ready();
+      await say('Summarize it');
+      check('a question form is not approved and shows no request', await waitUntil(() => answers('claude').slice(-1)[0]?.behavior === 'deny'
+        && /not answered/.test(answers('claude').slice(-1)[0]?.message || ''))
+        && await waitFor(`${lastReply}.querySelector('.md').textContent.includes('Which section')`)
+        && await js(`document.querySelectorAll('#chat-log .approval').length === 0`), JSON.stringify(answers('claude').slice(-1)));
+      await ready();
+
+      // Signed out: the notice and Open terminal stay after the turn ends.
+      setMode('signed-out');
+      await js(`document.getElementById('chat-new').click()`);
+      await waitUntil(() => starts('claude').length === 9);
+      await ready();
+      await say('Hello');
+      await waitFor(`!document.getElementById('chat-notice').hidden`);
+      await sleep(600);
+      check('a signed-out Claude keeps its notice and Open terminal', await js(`(() => { const n = document.getElementById('chat-notice');
+        return !n.hidden && n.textContent.includes('Claude is not signed in') && !document.getElementById('chat-notice-terminal').hidden
+          && document.getElementById('term-status').textContent === 'Stopped'; })()`), await status());
+      setMode('');
+
+      // A message sent during a request waits for the reply to stop; when the
+      // chat stops first (here the terminal takes over), the message never
+      // went out and comes back to the composer with its quote.
+      setMode('supersede');
+      await js(`document.getElementById('chat-new').click()`);
+      await waitUntil(() => starts('claude').length === 10);
+      await ready();
+      await say('Write a.md');
+      await waitFor(`!!document.querySelector('.approval:not(.resolved)')`);
+      await js(`window.postMessage({ type: 'papyr-quote', text: 'hidden patches', page: 1 }, '*')`);
+      await waitFor(`document.querySelectorAll('#chat-chips .chip').length === 1`);
+      const queuedPid = starts('claude').slice(-1)[0].pid;
+      await js(`(() => {
+        const box = document.getElementById('chat-input');
+        box.focus();
+        box.value = 'Queued words';
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+        box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        document.getElementById('view-term').click();
+      })()`);
+      check('a waiting message the chat never sent comes back with its quote', await waitFor(`document.getElementById('chat-input').value === 'Queued words'
+        && document.querySelectorAll('#chat-chips .chip').length === 1
+        && ![...document.querySelectorAll('#chat-log .msg.user')].some((m) => m.textContent.includes('Queued words'))`)
+        && !readLog('claude').some((e) => e.pid === queuedPid && e.in && e.in.type === 'user' && String(e.in.message.content).includes('Queued words')),
+      await js(`document.getElementById('chat-input').value + ' :: ' + document.querySelectorAll('#chat-chips .chip').length`));
+      await js(`document.getElementById('view-chat').click()`);
+      await waitUntil(() => starts('claude').length === 11);
+      await ready();
+      await js(`(() => { const box = document.getElementById('chat-input'); box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#chat-chips .chip-remove')?.click(); })()`);
+
+      // The same, with a newer draft typed while the message waits: the
+      // draft stays as it is, and the unsent message stays in the log with
+      // its own quote, marked as not sent.
+      await js(`document.getElementById('chat-new').click()`);
+      await waitUntil(() => starts('claude').length === 12);
+      await ready();
+      await say('Write a.md');
+      await waitFor(`!!document.querySelector('.approval:not(.resolved)')`);
+      await js(`window.postMessage({ type: 'papyr-quote', text: 'hidden patches', page: 1 }, '*')`);
+      await waitFor(`document.querySelectorAll('#chat-chips .chip').length === 1`);
+      const draftPid = starts('claude').slice(-1)[0].pid;
+      await js(`(() => {
+        const box = document.getElementById('chat-input');
+        box.focus();
+        box.value = 'Queued again';
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+        box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        box.value = 'Newer draft';
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+        document.getElementById('view-term').click();
+      })()`);
+      check('a waiting message never sent beside a newer draft stays in the log with its quote', await waitFor(`(() => {
+        const m = [...document.querySelectorAll('#chat-log .msg.user')].find((x) => x.textContent.includes('Queued again'));
+        return !!m && m.classList.contains('unsent') && m.textContent.includes('Not sent') && m.textContent.includes('hidden patches')
+          && document.getElementById('chat-input').value === 'Newer draft' && document.querySelectorAll('#chat-chips .chip').length === 0; })()`)
+        && !readLog('claude').some((e) => e.pid === draftPid && e.in && e.in.type === 'user' && String(e.in.message.content).includes('Queued again')),
+      await js(`document.getElementById('chat-input').value + ' :: ' + document.querySelectorAll('#chat-chips .chip').length`));
+      await js(`document.getElementById('view-chat').click()`);
+      await waitUntil(() => starts('claude').length === 13);
+      await ready();
+      await js(`(() => { const box = document.getElementById('chat-input'); box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+
+      // A notebook edit request says which cell it acts on and how.
+      setMode('notebook');
+      await js(`document.getElementById('chat-new').click()`);
+      await waitUntil(() => starts('claude').slice(-1)[0].mode === 'notebook');
+      await ready();
+      await say('Add a cell that prints the ratio');
+      check('a notebook request names its cell and the kind of edit', await waitFor(`(() => {
+        const d = document.querySelector('.approval:not(.resolved) .approval-detail')?.textContent || '';
+        return d.includes('/tmp/papyr-fixture/analysis.ipynb') && d.includes('Insert a new code cell after cell c2') && d.includes('print(mask_ratio)'); })()`),
+      await js(`document.querySelector('.approval:not(.resolved) .approval-detail')?.textContent`));
+      await js(`document.querySelector('.approval:not(.resolved) button[data-choice="deny"]').click()`);
+      await ready();
+
+      // A request after a preamble taller than the log keeps its choices in view.
+      setMode('preamble');
+      await js(`document.getElementById('chat-new').click()`);
+      await waitUntil(() => starts('claude').slice(-1)[0].mode === 'preamble');
+      await ready();
+      await say('Explain the method, then write notes.md');
+      check('a request after a long preamble shows its choices in the log', await waitFor(`(() => {
+        const b = document.querySelector('.approval:not(.resolved) button[data-choice="allow"]');
+        if (!b) return false;
+        const log = document.getElementById('chat-log').getBoundingClientRect(), r = b.getBoundingClientRect();
+        return document.getElementById('chat-log').scrollHeight > document.getElementById('chat-log').clientHeight * 2
+          && r.top >= log.top && r.bottom <= log.bottom; })()`, 8000),
+      await js(`(() => { const b = document.querySelector('.approval:not(.resolved) button'); const l = document.getElementById('chat-log');
+        return JSON.stringify({ button: b && b.getBoundingClientRect().toJSON(), log: l.getBoundingClientRect().toJSON(), sh: l.scrollHeight, st: l.scrollTop }); })()`));
+      await js(`document.querySelector('.approval:not(.resolved) button[data-choice="allow"]').click()`);
+      check('the answered request then sits above the reply text', await waitFor(`(() => { const r = ${lastReply};
+        const c = r.querySelector('.approval.resolved');
+        return !!c && r.querySelector('.md').textContent.includes('Wrote notes.md')
+          && !!(c.compareDocumentPosition(r.querySelector('.md')) & Node.DOCUMENT_POSITION_FOLLOWING); })()`, 8000),
+      await js(`${lastReply}?.textContent`));
+      await ready();
+      setMode('');
+
+      // A session recorded from the real claude replays the same way.
+      setMode('recorded');
+      await js(`document.getElementById('chat-new').click()`);
+      await waitUntil(() => starts('claude').slice(-1)[0].mode === 'recorded');
+      await ready();
+      await say('Read paper.md and state its loss as a LaTeX formula, then explain it in two sentences.');
+      check('a recorded Claude reply renders its math and reads once', await waitFor(`(() => { const r = ${lastReply};
+        const t = r && r.querySelector('.md').textContent;
+        return !!r && !r.classList.contains('streaming') && !!r.querySelector('.md .katex-display')
+          && t.split('Visible patches contribute nothing').length === 2; })()`, 8000), await js(`${lastReply}?.textContent`));
+      await ready();
+      // The recorded requests, as the real claude sent them: the answer must
+      // go to that request, with its input unchanged.
+      const recorded = fs.readFileSync(path.join(STANDINS, 'fixtures', 'claude-recorded.jsonl'), 'utf8').split('\n').filter(Boolean)
+        .map((l) => JSON.parse(l)).filter((l) => l.d === 'out' && l.m.type === 'control_request' && l.m.request.subtype === 'can_use_tool').map((l) => l.m);
+      const recordedPid = starts('claude').slice(-1)[0].pid;
+      const answerTo = (req) => readLog('claude').filter((e) => e.pid === recordedPid && e.in && e.in.type === 'control_response'
+        && e.in.response.request_id === req.request_id).map((e) => e.in.response.response)[0];
+      await say('Create a file named summary.md in this folder containing one line: "MAE masks 75% of patches."');
+      check('a recorded Claude edit asks first, naming the file', await waitFor(`(document.querySelector('.approval:not(.resolved) .approval-detail')?.textContent || '').includes('/tmp/papyr-fixture/summary.md')`),
+        await js(`document.querySelector('.approval:not(.resolved)')?.textContent`));
+      await js(`document.querySelector('.approval:not(.resolved) button[data-choice="allow"]').click()`);
+      check('the recorded request is answered allow with the input it asked for', await waitUntil(() => !!answerTo(recorded[0]))
+        && answerTo(recorded[0]).behavior === 'allow' && JSON.stringify(answerTo(recorded[0]).updatedInput) === JSON.stringify(recorded[0].request.input),
+      JSON.stringify(answerTo(recorded[0])));
+      check('the recorded Claude reply follows the allowed edit', await waitFor(`${lastReply}.querySelector('.md').textContent.includes('I created summary.md')`, 8000),
+        await js(`${lastReply}?.textContent`));
+      check('the answered request sits above the reply text that followed it', await js(`(() => { const r = ${lastReply};
+        const c = r.querySelector('.approval.resolved');
+        return !!c && !!(c.compareDocumentPosition(r.querySelector('.md')) & Node.DOCUMENT_POSITION_FOLLOWING); })()`));
+      check('a bare file name in a reply stays text while a full address links', await js(`(() => {
+        const d = document.createElement('div'); d.innerHTML = Markdown.renderReply('Saw summary.md and AGENTS.md; see https://arxiv.org/abs/2111.06377');
+        return JSON.stringify([...d.querySelectorAll('a')].map((a) => a.getAttribute('href'))); })()`) === '["https://arxiv.org/abs/2111.06377"]',
+        await js(`Markdown.renderReply('Saw summary.md and AGENTS.md; see https://arxiv.org/abs/2111.06377')`));
+      await ready();
+      await say('Create a file named extra.md in this folder containing one line: "extra".');
+      await waitFor(`(document.querySelector('.approval:not(.resolved) .approval-detail')?.textContent || '').includes('/tmp/papyr-fixture/extra.md')`);
+      await js(`document.querySelector('.approval:not(.resolved) button[data-choice="deny"]').click()`);
+      check('the second recorded request is answered deny', await waitUntil(() => !!answerTo(recorded[1])) && answerTo(recorded[1]).behavior === 'deny',
+        JSON.stringify(answerTo(recorded[1])));
+      await ready();
+      // Stopped part way, the real claude ends the turn with an execution
+      // error naming the interrupt; the chat shows it as stopped.
+      await say('Without using any tools, write a 600-word essay on why masking ratios differ between images and text.');
+      await waitFor(`(() => { const r = ${lastReply}; return r.classList.contains('streaming') && r.querySelector('.md').textContent.length > 0; })()`, 8000);
+      await press('Escape');
+      check('a recorded stopped reply shows as stopped, not as an error', await waitFor(`(() => { const r = ${lastReply};
+        const f = r.querySelector('.msg-foot');
+        return !r.classList.contains('streaming') && f.textContent.startsWith('Stopped.') && !f.classList.contains('error'); })()`, 8000) && await ready(),
+      await js(`${lastReply}.querySelector('.msg-foot').textContent`));
+      setMode('');
+
+      // Codex, through the same pane.
+      await js(`document.getElementById('assistant-switch').click()`);
+      await js(`document.getElementById('assistant-confirm-yes').click()`);
+      check('switching to Codex starts codex app-server', await waitUntil(() => starts('codex').length === 1)
+        && starts('codex')[0].args.join(' ') === 'app-server', JSON.stringify(starts('codex')[0]));
+      await ready();
+      check('Codex is asked for no approval policy or sandbox', !readLog('codex').some((e) => e.in && e.in.params
+        && ('approvalPolicy' in e.in.params || 'sandbox' in e.in.params)));
+      // Codex applies its own folder rules to the folder it runs in: Papyr
+      // names no folder for the thread and starts Codex in the library.
+      const threadStart = libraryLog('codex').find((e) => e.in && e.in.method === 'thread/start');
+      check('the Codex thread starts in the library folder without naming one', !!threadStart && !('cwd' in (threadStart.in.params || {}))
+        && starts('codex')[0].cwd === libraryDir, JSON.stringify(threadStart && threadStart.in.params));
+      await say('Read paper.md');
+      check('a failed step is counted as failed, not done', await waitFor(`(() => { const r = ${lastReply};
+        return !!r && /^Ran 1 command · failed 1 · \\d+ s$/.test(r.querySelector('.sum').textContent) && !!r.querySelector('.md .katex'); })()`, 8000),
+      await js(`${lastReply}?.querySelector('.sum')?.textContent`));
+      await ready();
+      await say('Create summary.md');
+      check('a Codex approval shows Codex\'s own choices', await waitFor(`(() => {
+        const card = document.querySelector('.approval:not(.resolved)');
+        return !!card && [...card.querySelectorAll('button')].map((b) => b.textContent).join('|') === 'Accept|Accept for this session|Decline';
+      })()`));
+      check('a Codex edit request shows the file and its diff', await js(`(() => {
+        const d = document.querySelector('.approval:not(.resolved) .approval-detail')?.textContent || '';
+        return d.includes('Create /tmp/papyr-fixture/summary.md') && d.includes('summary.md line'); })()`),
+      await js(`document.querySelector('.approval:not(.resolved) .approval-detail')?.textContent`));
+      await capture('chat-codex-approval-light-1440');
+      await js(`document.querySelector('.approval:not(.resolved) button[data-choice="accept"]').click()`);
+      check('Accept answers Codex with accept', await waitUntil(() => readLog('codex').some((e) => e.in && e.in.result && e.in.result.decision === 'accept')));
+      await ready();
+
+      // Codex hands off too: the Send button routes a terminal command, and
+      // Chat resumes the thread, with a follow-up as a new reply.
+      const thread = sessions.byContents(win.webContents).chat.sessionId();
+      const codexReplies = await agentTexts();
+      await js(`(() => { const box = document.getElementById('chat-input'); box.value = '/config'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      const ptyBeforeCodex = ptyCmds().length;
+      await js(`document.getElementById('chat-send').click()`);
+      check('Send opens the terminal for a terminal command, on the Codex thread', await waitUntil(() => ptyCmds().length === ptyBeforeCodex + 1)
+        && ptyCmds()[ptyBeforeCodex].includes(`exec codex resume ${thread};`), `${thread} :: ${ptyCmds().slice(-1)}`);
+      setMode('resumed');
+      await js(`document.getElementById('view-chat').click()`);
+      check('Chat resumes the Codex thread', await waitUntil(() => libraryLog('codex').some((e) => e.in && e.in.method === 'thread/resume' && e.in.params.threadId === thread)));
+      await ready();
+      await say('Continue');
+      check('a Codex follow-up after the terminal is a new reply', await waitFor(`${lastReply}.querySelector('.md').textContent.trim() === 'Picking up where the terminal left off.'`)
+        && JSON.stringify((await agentTexts()).slice(0, codexReplies.length)) === JSON.stringify(codexReplies), JSON.stringify(await agentTexts()));
+      await ready();
+
+      // A thread that cannot be resumed says so, and Restart tries it again.
+      await js(`document.getElementById('view-term').click()`);
+      await waitUntil(() => ptyCmds().length === ptyBeforeCodex + 2);
+      setMode('resume-fails');
+      await js(`document.getElementById('view-chat').click()`);
+      check('a failed resume says so instead of starting a new thread', await waitFor(`(() => { const n = document.getElementById('chat-notice');
+        return !n.hidden && n.textContent.includes('could not continue the conversation')
+          && document.getElementById('term-status').textContent === 'Stopped'; })()`)
+        && !readLog('codex').some((e) => e.pid === starts('codex').slice(-1)[0].pid && e.in && e.in.method === 'thread/start'),
+      await js(`document.getElementById('chat-notice').textContent`));
+      setMode('resumed');
+      const resumesBefore = libraryLog('codex').filter((e) => e.in && e.in.method === 'thread/resume').length;
+      await js(`document.getElementById('term-restart').click()`);
+      check('Restart tries the same thread again', await waitUntil(() => libraryLog('codex').filter((e) => e.in && e.in.method === 'thread/resume').length === resumesBefore + 1)
+        && libraryLog('codex').filter((e) => e.in && e.in.method === 'thread/resume').pop().in.params.threadId === thread && await ready());
+
+      // Esc before Codex has named the turn still stops it once it does.
+      setMode('late-turn');
+      await js(`document.getElementById('chat-new').click()`);
+      await waitUntil(() => libraryLog('codex').filter((e) => e.in && e.in.method === 'thread/start').length >= 1
+        && starts('codex').slice(-1)[0].mode === 'late-turn');
+      await ready();
+      const latePid = starts('codex').slice(-1)[0].pid;
+      await js(`window.papyr.chat.send('Go on', {}).then(() => window.papyr.chat.interrupt())`);
+      check('Esc before the turn has an id stops it when the id arrives', await waitUntil(() => readLog('codex').some((e) => e.pid === latePid && e.in && e.in.method === 'turn/interrupt' && e.in.params.turnId === 't10'))
+        && await ready(), JSON.stringify({ methods: readLog('codex').filter((e) => e.pid === latePid && e.in).map((e) => e.in.method) }));
+      setMode('');
+
+      // Straight to the terminal from a new chat: the new thread has no turn
+      // to resume yet, so the terminal starts fresh.
+      const startsBeforeEmpty = starts('codex').length;
+      await js(`document.getElementById('chat-new').click()`);
+      await waitUntil(() => starts('codex').length === startsBeforeEmpty + 1);
+      await ready();
+      const ptyBeforeEmpty = ptyCmds().length;
+      await js(`document.getElementById('view-term').click()`);
+      check('Terminal right after New chat starts Codex fresh, not on an empty thread', await waitUntil(() => ptyCmds().length === ptyBeforeEmpty + 1)
+        && /exec codex;/.test(ptyCmds()[ptyBeforeEmpty]), ptyCmds()[ptyBeforeEmpty]);
+      await js(`document.getElementById('view-chat').click()`);
+      await waitUntil(() => starts('codex').length === startsBeforeEmpty + 2);
+      await ready();
+
+      // Nor after a first message Codex refused: the thread still has no turn.
+      setMode('rejected');
+      await js(`document.getElementById('chat-new').click()`);
+      await waitUntil(() => starts('codex').slice(-1)[0].mode === 'rejected');
+      await ready();
+      const rejectedPid = starts('codex').slice(-1)[0].pid;
+      await say('Go on');
+      await waitUntil(() => readLog('codex').some((e) => e.pid === rejectedPid && e.in && e.in.method === 'turn/start'));
+      await ready();
+      setMode('');
+      const ptyBeforeRejected = ptyCmds().length;
+      await js(`document.getElementById('view-term').click()`);
+      check('Terminal after a refused first message starts Codex fresh', await waitUntil(() => ptyCmds().length === ptyBeforeRejected + 1)
+        && /exec codex;/.test(ptyCmds()[ptyBeforeRejected]), ptyCmds()[ptyBeforeRejected]);
+      const startsBeforeBack = starts('codex').length;
+      await js(`document.getElementById('view-chat').click()`);
+      await waitUntil(() => starts('codex').length === startsBeforeBack + 1);
+      await ready();
+
+      // An edit that also moves its file says where it goes.
+      setMode('move');
+      await js(`document.getElementById('chat-new').click()`);
+      await waitUntil(() => starts('codex').slice(-1)[0].mode === 'move');
+      await ready();
+      const movePid = starts('codex').slice(-1)[0].pid;
+      await say('Archive the notes');
+      check('a Codex edit that moves a file shows where it goes', await waitFor(`(document.querySelector('.approval:not(.resolved) .approval-detail')?.textContent || '')
+        .includes('Change /tmp/papyr-fixture/notes.md → /tmp/papyr-fixture/archive/notes.md')`),
+      await js(`document.querySelector('.approval:not(.resolved) .approval-detail')?.textContent`));
+      await js(`document.querySelector('.approval:not(.resolved) button[data-choice="decline"]').click()`);
+      check('Decline answers Codex with decline', await waitUntil(() => readLog('codex').some((e) => e.pid === movePid && e.in && e.in.id === 110
+        && e.in.result && e.in.result.decision === 'decline')) && await ready());
+      setMode('');
+
+      // A session recorded from the real codex: its \[…\] math renders, and
+      // a command it ran without asking shows as a step.
+      setMode('recorded');
+      await js(`document.getElementById('chat-new').click()`);
+      await waitUntil(() => starts('codex').slice(-1)[0].mode === 'recorded');
+      await ready();
+      await say('Read paper.md and state its loss as a LaTeX formula, then explain it in two sentences.');
+      check('a recorded Codex reply renders its bracketed math', await waitFor(`(() => { const r = ${lastReply};
+        return !!r && !r.classList.contains('streaming') && !!r.querySelector('.md .katex-display') && !!r.querySelector('.md .katex:not(.katex-display .katex)')
+          && !r.querySelector('.md').textContent.includes('\\\\['); })()`, 8000), await js(`${lastReply}?.textContent`));
+      await ready();
+      await say('Create a file named summary.md in this folder containing one line: "MAE masks 75% of patches."');
+      check('a recorded Codex command shows as a step of its reply', await waitFor(`(() => { const r = ${lastReply};
+        return !!r && !r.classList.contains('streaming') && /Ran 1 command/.test(r.querySelector('.sum')?.textContent || '')
+          && r.querySelector('.md').textContent.includes('Created summary.md'); })()`, 8000), await js(`${lastReply}?.textContent`));
+      await ready();
+      setMode('');
+
+      // A signed-out agent: a notice with the terminal one click away.
+      setMode('signed-out');
+      await js(`document.getElementById('chat-new').click()`);
+      check('a signed-out agent shows a notice with Open terminal', await waitFor(`(() => { const n = document.getElementById('chat-notice');
+        return !n.hidden && n.textContent.includes('Codex is not signed in') && !document.getElementById('chat-notice-terminal').hidden; })()`));
+      await setTheme('dark');
+      await capture('chat-signed-out-dark-1440');
+      await setTheme('light');
+      setMode('');
+
+      // A missing agent: the same notice, and Open terminal opens it.
+      locate.setForTests({ path: process.env.PATH, bins: { claude: bins.claude, codex: null } });
+      await js(`document.getElementById('chat-new').click()`);
+      check('a missing agent shows a notice', await waitFor(`(() => { const n = document.getElementById('chat-notice');
+        return !n.hidden && n.textContent.includes('Codex is not installed'); })()`));
+      const before = ptyCmds().length;
+      await js(`document.getElementById('chat-notice-terminal').click()`);
+      check('Open terminal opens the terminal view', await waitUntil(() => ptyCmds().length === before + 1)
+        && await js(`document.getElementById('term-pane').classList.contains('view-term')`));
+      locate.setForTests({ path: process.env.PATH, bins });
+
+      // The workspace window has its own view, chat by default.
+      const ws = sessions.byKind('workspace');
+      check('the workspace window opens in chat view', !!ws && await ws.win.webContents.executeJavaScript(`(async () => {
+        for (let i = 0; i < 60 && !document.getElementById('term-pane').classList.contains('view-chat'); i++) await new Promise((r) => setTimeout(r, 100));
+        return document.getElementById('term-pane').classList.contains('view-chat') && document.getElementById('chat-input').placeholder === 'Ask Claude';
+      })()`, true));
+      check('the workspace folder is asked about separately', !!ws && await ws.win.webContents.executeJavaScript(`!document.getElementById('chat-notice-trust').hidden`, true)
+        && starts('claude', fs.realpathSync(ws.folder)).length === 0);
+      // Terminal work in that folder, then Chat and straight back to Terminal
+      // before the first terminal has exited, then Chat again: the trust
+      // prompt holds the first terminal's conversation through a Restart, and
+      // the yes resumes it, keeping a draft typed in the meantime.
+      const wsDir = fs.realpathSync(ws.folder);
+      const wsJs = (code) => ws.win.webContents.executeJavaScript(code, true);
+      const wsUntil = (cond) => wsJs(`(async () => {
+        for (let i = 0; i < 60 && !(${cond}); i++) await new Promise((r) => setTimeout(r, 100));
+        return ${cond}; })()`);
+      const ptyBeforeWs = ptyCmds().length;
+      await wsJs(`document.getElementById('view-term').click()`);
+      await waitUntil(() => ptyCmds().length === ptyBeforeWs + 1);
+      // what the terminal's claude leaves: its session, saved under this folder
+      const termSession = 'c3d4e5f6-0000-4000-8000-000000000009';
+      const projectDir = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', wsDir.replace(/[^a-zA-Z0-9]/g, '-'));
+      fs.mkdirSync(projectDir, { recursive: true });
+      fs.writeFileSync(path.join(projectDir, `${termSession}.jsonl`), `${JSON.stringify({
+        type: 'user', sessionId: termSession, cwd: wsDir, uuid: '11111111-0000-4000-8000-000000000001', parentUuid: null,
+        timestamp: new Date().toISOString(), message: { role: 'user', content: 'q from the terminal' },
+      })}\n`);
+      await wsJs(`document.getElementById('view-chat').click(); document.getElementById('view-term').click();`);
+      const wsBackInTerm = await waitUntil(() => ptyCmds().length === ptyBeforeWs + 2 && ws.pty.isRunning());
+      await wsJs(`document.getElementById('view-chat').click()`);
+      const wsAsked = await wsUntil(`!document.getElementById('chat-notice').hidden && document.getElementById('chat-notice').dataset.kind === 'trust'`);
+      await wsJs(`(() => { const box = document.getElementById('chat-input'); box.value = 'keep this draft'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await wsJs(`document.getElementById('term-restart').click()`);
+      const wsAskedAgain = await wsUntil(`!document.getElementById('chat-notice').hidden && document.getElementById('chat-notice').dataset.kind === 'trust'`);
+      await wsJs(`document.getElementById('chat-notice-trust').click()`);
+      check('a yes after Terminal work and a Restart resumes the terminal\'s conversation', wsBackInTerm && wsAsked && wsAskedAgain && await waitUntil(() => starts('claude', wsDir).length === 1)
+        && resumes(starts('claude', wsDir)[0], termSession), `back in Terminal ${wsBackInTerm} :: ${JSON.stringify(starts('claude', wsDir)[0])}`);
+      check('trusting the folder keeps the draft', await wsJs(`document.getElementById('chat-input').value`) === 'keep this draft',
+        await wsJs(`document.getElementById('chat-input').value`));
+      await wsUntil(`document.getElementById('term-status').textContent === 'Ready'`);
+      // Terminal chosen while a yes is on its way stays chosen: the yes is
+      // kept, and no chat starts behind the terminal. (The folder is taken
+      // off the in-memory trusted list to bring the prompt back.)
+      config.get().trustedFolders = config.get().trustedFolders.filter((f) => f !== wsDir);
+      await wsJs(`document.getElementById('chat-new').click()`);
+      const wsAskedFresh = await wsUntil(`!document.getElementById('chat-notice').hidden && document.getElementById('chat-notice').dataset.kind === 'trust'`);
+      const wsStartsBefore = starts('claude', wsDir).length;
+      await wsJs(`document.getElementById('chat-notice-trust').click(); document.getElementById('view-term').click();`);
+      const wsTermUp = await waitUntil(() => ws.pty.isRunning());
+      const wsLateChat = await waitUntil(() => starts('claude', wsDir).length > wsStartsBefore || !ws.pty.isRunning(), 2500);
+      check('Terminal chosen while a yes is on its way stays in control', wsAskedFresh && wsTermUp && !wsLateChat && config.isTrustedFolder(wsDir)
+        && await wsJs(`document.getElementById('term-pane').classList.contains('view-term')`),
+      `asked ${wsAskedFresh} :: terminal ${wsTermUp}, running ${ws.pty.isRunning()} :: chat starts ${starts('claude', wsDir).length - wsStartsBefore} :: trusted ${config.isTrustedFolder(wsDir)}`);
+      await wsJs(`document.getElementById('view-chat').click()`);
+      await wsUntil(`document.getElementById('term-status').textContent === 'Ready'`);
+      check('each kind of window remembers its own view', config.uiFor('library').assistantView === 'terminal'
+        && (config.uiFor('workspace').assistantView || 'chat') === 'chat');
+    } else {
+      // Second launch, same config: the terminal view was remembered, and the
+      // assistant is still Codex, chosen in the first launch.
+      check('the remembered terminal view opens at launch', await waitFor(`document.getElementById('term-pane').classList.contains('view-term')`)
+        && await waitUntil(() => ptyCmds().length === 1), ptyCmds().join(' | '));
+      check('a launch starts the terminal fresh, not resumed', /exec codex;/.test(ptyCmds()[0] || ''), ptyCmds()[0]);
+      check('no headless agent runs in terminal view', starts('codex').length === 0);
+      const ws = sessions.byKind('workspace');
+      check('the workspace window still opens in chat view', !!ws && await ws.win.webContents.executeJavaScript(`(async () => {
+        for (let i = 0; i < 60 && !document.getElementById('term-pane').classList.contains('view-chat'); i++) await new Promise((r) => setTimeout(r, 100));
+        return document.getElementById('term-pane').classList.contains('view-chat');
+      })()`, true));
+      const toChat = Date.now();
+      await js(`document.getElementById('view-chat').click()`);
+      check('Chat after an untouched terminal starts a fresh thread', await waitUntil(() => starts('codex').length === 1)
+        && await waitUntil(() => libraryLog('codex').some((e) => e.in && e.in.method === 'thread/start'))
+        && !libraryLog('codex').some((e) => e.in && e.in.method === 'thread/resume'),
+      `${Date.now() - toChat} ms, terminal gone: ${ptyGone(0)}, ${starts('codex').length ? 'started' : await lateness(() => starts('codex').length === 1, toChat)} :: ${JSON.stringify(libraryLog('codex').map((e) => e.in && e.in.method).filter(Boolean))}`);
+      await ready();
+      check('the relaunched chat is empty', await js(`document.querySelectorAll('#chat-log .msg').length === 0`));
+      check('answer font follows the serif setting', await js(`document.getElementById('chat').classList.contains('font-serif')`));
+      await say('Read paper.md');
+      check('every-step setting lists each step without a summary line', await waitFor(`(() => { const r = ${lastReply};
+        const s = r && r.querySelector('details.steps');
+        return !!s && s.open && getComputedStyle(s.querySelector('summary')).display === 'none' && s.querySelectorAll('.step').length === 2; })()`, 8000));
+      check('serif answers use the note\'s serif face', await js(`getComputedStyle(${lastReply}.querySelector('.md')).fontFamily.includes('Georgia')`));
+      await ready();
+      win.setContentSize(1024, 700);
+      await capture('chat-every-step-serif-light-1024');
+      win.setContentSize(1440, 860);
+
+      // An assistant change ends the Codex conversation: Terminal chosen at
+      // once opens Claude fresh. The handoff start that click sends is
+      // usually outdated by the restart before it runs, so this check sees
+      // the user's path, not the cleared session alone.
+      const codexThread = sessions.byContents(win.webContents).chat.sessionId();
+      const ptyBeforeSwitch = ptyCmds().length;
+      await js(`document.getElementById('assistant-switch').click()`);
+      await js(`document.getElementById('assistant-confirm-yes').click(); document.getElementById('view-term').click();`);
+      const termAfterSwitch = await waitUntil(() => ptyCmds().length > ptyBeforeSwitch) && await waitUntil(() => sessions.byContents(win.webContents).pty.isRunning());
+      const switchCmds = ptyCmds().slice(ptyBeforeSwitch);
+      check('Terminal right after an assistant change opens the new assistant fresh', Boolean(codexThread) && termAfterSwitch
+        && !switchCmds.some((c) => c.includes(codexThread)) && /exec claude;/.test(switchCmds[switchCmds.length - 1] || ''), `${codexThread} :: ${JSON.stringify(switchCmds)}`);
+
+      // The library folder was trusted in the first launch: Claude starts
+      // there without asking again.
+      await js(`document.getElementById('view-chat').click()`);
+      check('a trusted folder is not asked about again after a relaunch', await waitUntil(() => starts('claude').length === 1)
+        && await ready() && await js(`document.getElementById('chat-notice').hidden`), await status());
+
+      // Restart in Terminal starts a new terminal once the old one has
+      // exited; choosing Chat in that time wins, and no terminal starts.
+      const lingerWas = process.env.PAPYR_E2E_SHELL_EXIT_MS;
+      process.env.PAPYR_E2E_SHELL_EXIT_MS = '1500'; // read by the shell as it starts
+      await js(`document.getElementById('view-term').click()`);
+      const ptyBeforeRestart = ptyCmds().length + 1;
+      await waitUntil(() => ptyCmds().length === ptyBeforeRestart);
+      const claudeBeforeRestart = starts('claude').length;
+      await js(`document.getElementById('term-restart').click(); document.getElementById('view-chat').click();`);
+      const chatStarted = await waitUntil(() => starts('claude').length === claudeBeforeRestart + 1, 8000) && await ready();
+      const own = sessions.byContents(win.webContents);
+      const strayTerminal = await waitUntil(() => own.pty.isRunning() || ptyCmds().length > ptyBeforeRestart || !own.chat.isRunning(), 3000);
+      check('Chat chosen while a restart waits keeps the chat and starts no terminal', chatStarted && !strayTerminal
+        && await js(`document.getElementById('term-pane').classList.contains('view-chat')`),
+      `${chatStarted} :: pty running ${own.pty.isRunning()} :: terminals ${ptyCmds().length} :: chat running ${own.chat.isRunning()}`);
+      if (lingerWas === undefined) delete process.env.PAPYR_E2E_SHELL_EXIT_MS;
+      else process.env.PAPYR_E2E_SHELL_EXIT_MS = lingerWas;
+
+      // Once a terminal has ended, any key starts a fresh one, as Restart
+      // does, so Chat afterwards shows none of the earlier conversation.
+      await say('Read paper.md');
+      await waitFor(`!!document.querySelector('#chat-log .msg.user')`);
+      await ready();
+      const chatBeforeKey = own.chat.sessionId();
+      const ptyBeforeKey = ptyCmds().length;
+      await js(`document.getElementById('view-term').click()`);
+      const keyTerm = await waitUntil(() => ptyCmds().length === ptyBeforeKey + 1 && own.pty.isRunning());
+      const logBeforeKey = await js(`document.getElementById('chat-log').childElementCount`);
+      fs.writeFileSync(`${ptyLog}.stop.${ptyCmds()[ptyBeforeKey].split(' ')[0]}`, ''); // the stand-in exits on its own
+      const ended = await waitFor(`/^Exited/.test(document.getElementById('term-status').textContent)`, 4000);
+      await js(`document.querySelector('#term textarea').focus()`);
+      win.webContents.sendInputEvent({ type: 'char', keyCode: 'x' });
+      const keyRestarted = await waitUntil(() => ptyCmds().length === ptyBeforeKey + 2 && own.pty.isRunning());
+      // Chat and straight back before that terminal has exited: the fresh
+      // terminal's conversation goes on, never the chat's from before it.
+      await js(`document.getElementById('view-chat').click(); document.getElementById('view-term').click();`);
+      const backTerm = await waitUntil(() => ptyCmds().length === ptyBeforeKey + 3) && ptyCmds()[ptyBeforeKey + 2];
+      check('Terminal again after a fresh terminal and a quick Chat never resumes the earlier chat', Boolean(chatBeforeKey) && Boolean(backTerm)
+        && !backTerm.includes(chatBeforeKey) && /exec claude;/.test(backTerm), `${chatBeforeKey} :: ${backTerm}`);
+      await waitUntil(() => own.pty.isRunning());
+      await js(`document.getElementById('view-chat').click()`);
+      await ready();
+      const logAfterKey = await js(`document.getElementById('chat-log').childElementCount`);
+      check('a key after the terminal ends starts fresh, as Restart does', keyTerm && ended && keyRestarted && logBeforeKey > 0 && logAfterKey === 0,
+        `terminal ${keyTerm}, ended ${ended}, restarted ${keyRestarted} :: chat entries ${logBeforeKey} before, ${logAfterKey} after`);
+
+      // From a terminal resuming a known conversation: Chat, New chat and
+      // Terminal again before that terminal has exited. New chat ends the
+      // conversation, so neither the new terminal nor the next chat resumes it.
+      await say('Read paper.md');
+      await waitFor(`!!document.querySelector('#chat-log .msg.user')`);
+      await ready();
+      const known = own.chat.sessionId();
+      const ptyBeforeNewFlip = ptyCmds().length;
+      await js(`document.getElementById('view-term').click()`);
+      const resumedTerm = await waitUntil(() => ptyCmds().length === ptyBeforeNewFlip + 1 && own.pty.isRunning())
+        && ptyCmds()[ptyBeforeNewFlip].includes(known);
+      await js(`document.getElementById('view-chat').click(); document.getElementById('chat-new').click(); document.getElementById('view-term').click();`);
+      const freshTerm = await waitUntil(() => ptyCmds().length === ptyBeforeNewFlip + 2) && ptyCmds()[ptyBeforeNewFlip + 1];
+      check('Terminal after Chat and New chat from a resumed terminal opens fresh', Boolean(known) && resumedTerm && Boolean(freshTerm)
+        && !freshTerm.includes(known) && /exec claude;/.test(freshTerm), `${known} :: resumed first ${resumedTerm} :: ${freshTerm}`);
+      await waitUntil(() => own.pty.isRunning());
+      const claudeBeforeNextChat = starts('claude').length;
+      await js(`document.getElementById('view-chat').click()`);
+      const nextChat = await waitUntil(() => starts('claude').length === claudeBeforeNextChat + 1) && starts('claude')[claudeBeforeNextChat];
+      check('the next Chat after that New chat does not resume the ended conversation', Boolean(nextChat) && !resumes(nextChat, known),
+        `${known} :: ${JSON.stringify(nextChat)}`);
+      await ready();
+    }
+  } catch (err) {
+    check('chat suite ran without throwing', false, err && err.stack);
+  }
+
+  visibleNow('at the end');
+  app.once('quit', () => {
+    check('tests stay hidden and leave desktop focus alone', foreground.length === 0, foreground.join(', '));
+    fs.writeFileSync(process.env.PAPYR_E2E, JSON.stringify(results, null, 2));
+    process.exit(results.every((r) => r.ok) ? 0 : 1);
+  });
+  for (const s of sessions.all()) if (s.win !== win) s.win.close();
+  win.close();
+}
+
+module.exports = { run };

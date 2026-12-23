@@ -1,0 +1,9 @@
+{"d":"in","m":{"id":1,"method":"initialize","params":{}}}
+{"d":"out","m":{"id":1,"result":{"userAgent":"codex/0.179.0"}}}
+{"d":"in","m":{"method":"initialized"}}
+{"d":"in","m":{"id":2,"method":"account/read","params":{}}}
+{"d":"out","m":{"id":2,"result":{"account":{"type":"chatgpt","email":"user@example.com","planType":"plus"},"requiresOpenaiAuth":true}}}
+{"d":"in","m":{"id":3,"method":"thread/list","params":{}}}
+{"d":"out","m":{"id":3,"result":{"data":[],"nextCursor":null}}}
+{"d":"in","m":{"id":4,"method":"thread/resume","params":{}}}
+{"d":"out","m":{"id":4,"error":{"code":-32600,"message":"no rollout found for this thread"}}}

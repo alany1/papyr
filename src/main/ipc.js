@@ -46,6 +46,26 @@ function pushState(s) {
 
 // The command this window's session runs. Fixed at its first start so a
 // reload, or a switch made in the other window, never changes it underneath.
+// Stop this window's assistant, terminal or chat, and drop any start still
+// waiting its turn (see exclusive below).
+// A new folder or assistant (or a closing window) also ends the conversation.
+function stopAssistant(s) {
+  s.viewSeq = (s.viewSeq || 0) + 1;
+  s.pty.kill();
+  s.chat.stop();
+  endConversation(s);
+}
+
+// Nothing from the conversation so far is handed on to the next start, in
+// either view. Done at once, before any start waiting its turn reads it.
+function endConversation(s) {
+  s.chat.forget();
+  s.lastView = null;
+  s.terminalSince = 0;
+  s.terminalResumed = null;
+  s.held = null;
+}
+
 function commandOf(s) {
   if (!s.command) s.command = config.get().assistant;
   return s.command;
@@ -68,6 +88,7 @@ function register(h) {
       ui: config.uiFor(s.kind),
       assistant: commandOf(s),
       assistants: config.ASSISTANTS,
+      agentView: config.agentView(),
       workspacePath: config.get().workspacePath,
       theme: config.getTheme(),
     };
@@ -91,7 +112,7 @@ function register(h) {
     if (!config.setAssistant(name)) return { ok: false, error: 'Unknown assistant' };
     const s = S(e);
     s.command = name;
-    s.pty.kill(); // this window's renderer restarts its terminal with the new command
+    stopAssistant(s); // this window's renderer restarts its view with the new command
     return { ok: true, assistant: name };
   });
 
@@ -115,7 +136,7 @@ function register(h) {
     s.folder = folder;
     s.viewState = { currentPaper: null, currentNote: null, currentDoc: null };
     startWatching(s);
-    s.pty.kill();
+    stopAssistant(s);
     return { libraryPath: folder, folder };
   });
 
@@ -306,18 +327,125 @@ function register(h) {
   ipcMain.handle('workspace:open', () => (hooks.openWorkspace ? hooks.openWorkspace() : null));
 
   // ---- assistant process ----
+  // One conversation, two views: the terminal and the chat never run at once.
+  // Starting either stops whatever runs at once; then, one step at a time
+  // per window, the session to resume is chosen, the other process is waited
+  // out and the new one starts. Only the newest request starts anything: a
+  // later view request, a folder or assistant change or the window closing
+  // makes every earlier one that has not started yet give up.
+  const exclusive = (s, fn) => {
+    const seq = (s.viewSeq = (s.viewSeq || 0) + 1);
+    const current = () => seq === s.viewSeq;
+    const run = (s.assistantOp || Promise.resolve()).catch(() => {})
+      .then(() => (current() ? fn(current) : { ok: false, superseded: true }));
+    s.assistantOp = run;
+    return run;
+  };
+
   ipcMain.handle('pty:start', (e, size) => {
     const s = S(e);
-    return s.pty.start({
-      cols: size && size.cols,
-      rows: size && size.rows,
-      cwd: s.folder,
-      command: commandOf(s),
+    const handoff = Boolean(size && size.handoff);
+    s.chat.stop();
+    // A terminal started fresh (launch, Restart) ends the chat's conversation
+    // at once, as New chat does.
+    if (!handoff) endConversation(s);
+    return exclusive(s, async (current) => {
+      let resume = null;
+      let since = Date.now();
+      if (handoff && s.lastView === 'terminal') {
+        // No chat took over from the last terminal (a quick reversal): its
+        // conversation goes on, and its work keeps counting from its start.
+        resume = s.terminalResumed || null;
+        since = s.terminalSince;
+      } else if (handoff) {
+        // The session the chat last reported, chosen after any earlier step;
+        // else the one its last start was handed and had not yet taken. A
+        // terminal lookup it had not made yet keeps its start time, so the
+        // earlier terminal's work still counts on the way back.
+        const sid = s.chat.sessionId();
+        const held = sid ? null : s.held;
+        const lookup = held && typeof held === 'object' ? held : null;
+        resume = sid || (lookup ? lookup.fallback : held);
+        if (lookup) since = lookup.since;
+      }
+      await s.chat.stop();
+      if (!current()) return { ok: false, superseded: true };
+      s.terminalSince = since;
+      s.terminalResumed = resume;
+      s.lastView = 'terminal';
+      return s.pty.start({
+        cols: size && size.cols,
+        rows: size && size.rows,
+        // the same resolved path the chat uses, so both find the same sessions
+        cwd: config.folderKey(s.folder),
+        command: commandOf(s),
+        resume,
+      });
     });
   });
 
-  ipcMain.handle('pty:kill', (e) => {
-    S(e).pty.kill();
+  // Coming back from the terminal (resume 'latest') picks up the folder's
+  // newest session if the terminal touched one, else the session it was
+  // handed; an older conversation in the folder is never revived. Otherwise
+  // the chat starts fresh, or ('last', 'trusted') goes on with the
+  // conversation it is on: the session it reported, else the one its last
+  // start was handed (held through the trust prompt, Restart and a start cut
+  // short).
+  ipcMain.handle('chat:start', (e, opts) => {
+    const s = S(e);
+    const want = opts && opts.resume;
+    s.pty.kill();
+    s.chat.stop();
+    // A fresh start (New chat) drops the old conversation at once, so
+    // Terminal chosen before the new one is ready never resumes it.
+    if (!want) endConversation(s);
+    return exclusive(s, async (current) => {
+      // 'latest' when the terminal never got to start (a quick reversal) is
+      // the chat's own session again.
+      const fromTerminal = want === 'latest' && s.lastView === 'terminal';
+      const resume = fromTerminal ? { since: s.terminalSince, fallback: s.terminalResumed || null }
+        : want ? s.chat.sessionId() || s.held : null;
+      await Promise.all([s.pty.kill(), s.chat.stop()]);
+      if (!current()) return { ok: false, superseded: true };
+      // One resolved path is both the folder Claude would trust and the one
+      // it starts in, and the one the trust prompt names.
+      const cwd = config.folderKey(s.folder);
+      s.lastView = 'chat';
+      s.held = resume;
+      return s.chat.start({ assistant: commandOf(s), cwd, resume, trusted: config.isTrustedFolder(cwd) });
+    });
+  });
+
+  // The user's yes to Claude loading a folder's settings, for the folder the
+  // prompt named; refused once this window has moved to another folder.
+  ipcMain.handle('chat:trust', (e, folder) => {
+    const s = S(e);
+    if (typeof folder !== 'string' || folder !== config.folderKey(s.folder)) return { ok: false, stale: true };
+    config.trustFolder(folder);
+    return { ok: true };
+  });
+
+  ipcMain.handle('chat:stop', (e) => {
+    S(e).chat.stop();
+    return { ok: true };
+  });
+
+  ipcMain.handle('chat:send', (e, text, opts) => {
+    if (typeof text !== 'string' || !text.trim()) return { ok: false };
+    const skillPath = opts && typeof opts.skillPath === 'string' ? opts.skillPath : undefined;
+    const sent = S(e).chat.send(text, { skillPath });
+    return { ok: Boolean(sent), queued: sent === 'queued' };
+  });
+
+  ipcMain.handle('chat:answer', (e, id, choice) => ({ ok: S(e).chat.answer(String(id), String(choice)) }));
+
+  ipcMain.handle('chat:interrupt', async (e) => {
+    await S(e).chat.interrupt();
+    return { ok: true };
+  });
+
+  ipcMain.handle('pty:kill', async (e) => {
+    await S(e).pty.kill();
     return { ok: true };
   });
 
@@ -338,4 +466,4 @@ function register(h) {
   });
 }
 
-module.exports = { register, startWatching };
+module.exports = { register, startWatching, stopAssistant };

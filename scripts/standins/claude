@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stand-in claude program for the end-to-end suite; see player.js.
+exec node "$(dirname "$0")/player.js" claude "$@"

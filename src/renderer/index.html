@@ -100,15 +100,21 @@
         </div>
       </section>
 
-      <section id="term-pane" class="pane" data-pane="term" aria-label="Terminal">
+      <section id="term-pane" class="pane view-chat" data-pane="term" aria-label="Assistant">
         <div class="pane-header">
-          <i data-icon="terminal" class="pane-glyph"></i>
+          <span class="pane-glyph view-glyph chat-only"><i data-icon="chat"></i></span>
+          <span class="pane-glyph view-glyph term-only"><i data-icon="terminal"></i></span>
           <button id="assistant-switch" class="text-btn tool-name" aria-expanded="false" title="Switch assistant"><span id="assistant-name">Claude Code</span><i data-icon="chevDown"></i></button>
           <span id="term-route"></span>
           <span id="term-status"></span>
           <div class="pane-actions">
             <button id="term-restart" class="text-btn accent" aria-label="Restart the session" title="Restart the session" hidden><i data-icon="restart"></i><span>Restart</span></button>
-            <button class="pane-min icon-btn" data-pane="term" title="Hide terminal" aria-label="Hide terminal"><i data-icon="minus"></i></button>
+            <div id="view-switch" role="group" aria-label="Assistant view">
+              <button id="view-chat" class="view-btn" aria-pressed="true" title="Show the conversation as a chat"><i data-icon="chat"></i><span>Chat</span></button>
+              <button id="view-term" class="view-btn" aria-pressed="false" title="Open this conversation in the agent's own terminal"><i data-icon="terminal"></i><span>Terminal</span></button>
+            </div>
+            <button id="chat-new" class="icon-btn chat-only" title="New chat" aria-label="New chat"><i data-icon="plus"></i></button>
+            <button class="pane-min icon-btn" data-pane="term" title="Hide assistant" aria-label="Hide assistant"><i data-icon="minus"></i></button>
           </div>
         </div>
         <div id="assistant-confirm" role="alertdialog" aria-label="Switch assistant" hidden>
@@ -117,7 +123,28 @@
           <button id="assistant-confirm-no" class="text-btn">Cancel</button>
         </div>
         <div class="pane-body">
-          <div id="term"></div>
+          <div id="chat" class="chat-only">
+            <div id="chat-log" role="log" aria-live="polite" aria-label="Conversation"></div>
+            <div id="chat-notice" role="alert" hidden>
+              <span id="chat-notice-text"></span>
+              <button id="chat-notice-trust" class="text-btn accent" hidden><span>Trust this folder</span></button>
+              <button id="chat-notice-terminal" class="text-btn accent"><i data-icon="terminal"></i><span>Open terminal</span></button>
+            </div>
+            <div id="chat-compose">
+              <div id="slash-menu" role="listbox" aria-label="Commands" hidden></div>
+              <div id="chat-compose-body">
+                <div id="chat-chips"></div>
+                <div id="chat-box">
+                  <textarea id="chat-input" rows="1" placeholder="Ask about this paper" aria-label="Message to the assistant" spellcheck="true"></textarea>
+                  <button id="chat-send" class="send-btn" title="Send (↩)" aria-label="Send"><i data-icon="send"></i></button>
+                  <button id="chat-stop" class="send-btn stop" title="Stop the reply (esc)" aria-label="Stop the reply" hidden><i data-icon="stop"></i></button>
+                </div>
+                <div id="chat-hint"><span>↩ send · ⇧↩ new line · / commands</span><span>esc stops a reply</span></div>
+              </div>
+            </div>
+          </div>
+          <div id="term-bar" class="term-only"><span id="term-bar-text">Same conversation, in the agent's own terminal program.</span><button id="term-back" class="text-btn accent">Back to chat</button></div>
+          <div id="term" class="term-only"></div>
         </div>
       </section>
     </div>
@@ -145,12 +172,14 @@
   <script src="../../node_modules/katex/dist/katex.min.js"></script>
   <script src="../../node_modules/markdown-it-texmath/texmath.js"></script>
   <script src="icons.js"></script>
+  <script src="markdown.js"></script>
   <script src="theme.js"></script>
   <script src="layout.js"></script>
   <script src="sidebar.js"></script>
   <script src="workspace.js"></script>
   <script src="note.js"></script>
   <script src="term.js"></script>
+  <script src="chat.js"></script>
   <script src="shortcuts.js"></script>
   <script src="app.js"></script>
 </body>

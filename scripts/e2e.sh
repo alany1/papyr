@@ -11,18 +11,47 @@ printf '# Alpha proposal\n\nfirst version\n' > "$WS/projects/alpha/proposal.md"
 printf -- '---\ndate: 2026-01-01\nproject: alpha\n---\nworked\n' > "$WS/projects/alpha/journal/2026-01-01.md"
 printf -- '---\ndate: 2026-01-01\n---\n## Projects\n- [alpha](../projects/alpha/journal/2026-01-01.md): worked\n' > "$WS/journal/2026-01-01.md"
 printf -- '---\ndate: 2026-01-02\n---\n## Projects\n' > "$WS/journal/2026-01-02.md"
-# an earlier version's dark-pages switch, which must become the shared theme
-printf '{"ui":{"pdfDark":true},"workspaceUi":{"pdfDark":false}}\n' > "$UD/config.json"
+# an earlier version's dark-pages switch, which must become the shared theme;
+# this suite tests the terminal view, so both windows open on it
+printf '{"ui":{"pdfDark":true,"assistantView":"terminal"},"workspaceUi":{"pdfDark":false,"assistantView":"terminal"}}\n' > "$UD/config.json"
 OUT=${1:-/tmp/papyr-e2e-results.json}
-trap 'rm -rf "$UD" "$LIB" "$WS"' EXIT
+# the chat view's suite: its own config, library, workspace and stand-in agents
+CUD=$(mktemp -d)
+CLIB=$(mktemp -d)
+CWS=$(mktemp -d)
+AGENTS=$(mktemp -d)
+printf '# Notes\n' > "$CWS/notes.md"
+trap 'rm -rf "$UD" "$LIB" "$WS" "$CUD" "$CLIB" "$CWS" "$AGENTS"' EXIT
 
 SHELL="$(cd "$(dirname "$0")" && pwd)/e2e-shell.sh" PAPYR_E2E_PTY_LOG="$UD/pty.log" PAPYR_E2E_SEEDED_DARK=1 PAPYR_USER_DATA="$UD" PAPYR_LIBRARY="$LIB" PAPYR_WORKSPACE="$WS" PAPYR_E2E="$OUT" npx electron .
 code=$?
-if [ -f "$OUT" ]; then
-  node -e "
-    const rs = require('$OUT');
-    console.log(rs.filter(r => r.ok).length + '/' + rs.length + ' passed');
+summary() {
+  [ -f "$1" ] && node -e "
+    const rs = require('$1');
+    console.log('$2: ' + rs.filter(r => r.ok).length + '/' + rs.length + ' passed');
     for (const r of rs.filter(r => !r.ok)) console.log('FAIL', r.name, '::', r.detail.slice(0, 200));
   "
-fi
-exit $code
+}
+summary "$OUT" main
+
+# Chat view: two launches over one config. The first runs a conversation end
+# to end and leaves the terminal view chosen; the second checks that view is
+# remembered, with the chat set to list every step in the serif face.
+chat() {
+  SHELL="$(cd "$(dirname "$0")" && pwd)/e2e-shell.sh" PAPYR_E2E_SHELL_EXIT_MS=500 PAPYR_E2E_PTY_LOG="$AGENTS/pty-$1.log" PAPYR_STANDIN_DIR="$AGENTS/$1" \
+    PAPYR_USER_DATA="$CUD" PAPYR_LIBRARY="$CLIB" PAPYR_WORKSPACE="$CWS" PAPYR_E2E="$OUT.chat-$1.json" \
+    PAPYR_E2E_SUITE=chat PAPYR_E2E_CHAT_PHASE="$1" npx electron .
+}
+mkdir -p "$AGENTS/first" "$AGENTS/second"
+chat first
+c1=$?
+summary "$OUT.chat-first.json" "chat, first launch"
+node -e "
+  const f = '$CUD/config.json', c = JSON.parse(require('fs').readFileSync(f, 'utf8'));
+  c.agentView = { toolActivity: 'every-step', answerFont: 'serif' };
+  require('fs').writeFileSync(f, JSON.stringify(c));
+"
+chat second
+c2=$?
+summary "$OUT.chat-second.json" "chat, second launch"
+[ $code -eq 0 ] && [ $c1 -eq 0 ] && [ $c2 -eq 0 ]

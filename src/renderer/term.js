@@ -5,6 +5,8 @@ const TermPane = (() => {
   let running = false; // a session is up and taking input
   let assistant = 'claude';
   let assistants = ['claude'];
+  let view = 'chat'; // 'chat' or 'terminal': how the pane shows the session
+  let pendingCommand = null; // a slash command to type once the terminal opens
   const listeners = [];
 
   const NAMES = { claude: 'Claude Code', codex: 'Codex' };
@@ -79,8 +81,22 @@ const TermPane = (() => {
     restartBtn().hidden = isRunning;
   }
 
+  // The header while the chat view drives the session.
+  const CHAT_STATUS = { starting: 'Starting', ready: 'Ready', busy: 'Working', stopped: 'Stopped' };
+  function chatStatus(state) {
+    if (view !== 'chat') return;
+    const el = statusEl();
+    running = state === 'ready' || state === 'busy';
+    downWord = 'Stopped';
+    el.classList.toggle('running', running);
+    el.classList.toggle('exited', state === 'stopped');
+    el.classList.toggle('busy', state === 'busy');
+    el.textContent = el.title = CHAT_STATUS[state] || state;
+    restartBtn().hidden = state !== 'stopped';
+  }
+
   function fit() {
-    if (!fitAddon) return;
+    if (!fitAddon || view !== 'terminal') return;
     const pane = document.getElementById('term-pane');
     if (pane.clientWidth === 0 || pane.clientHeight === 0) return; // minimized
     fitAddon.fit();
@@ -89,11 +105,13 @@ const TermPane = (() => {
 
   // A launch that fails leaves the session down with Restart offered, so
   // nothing (a quote included) is sent to a session that is not there.
-  async function start() {
+  async function start({ handoff = false } = {}) {
     running = false;
+    statusEl().classList.remove('busy');
     fitAddon.fit();
     try {
-      await window.papyr.term.start({ cols: term.cols, rows: term.rows });
+      const r = await window.papyr.term.start({ cols: term.cols, rows: term.rows, handoff });
+      if (r && r.superseded) return; // a later view or restart took its place
     } catch (err) {
       const why = String((err && err.message) || err).replace(/^Error invoking remote method '[^']+': /, '');
       term.write(`\r\n\x1b[2m[${nameOf(assistant)} could not start: ${why} — press Restart to try again]\x1b[0m\r\n`);
@@ -101,16 +119,66 @@ const TermPane = (() => {
       return;
     }
     setStatus(true, 'Running');
+    if (pendingCommand) {
+      insert(pendingCommand);
+      pendingCommand = null;
+    }
   }
 
+  // Each view change or restart outdates any restart still waiting on the
+  // old terminal to exit.
+  let viewOp = 0;
+
   // Kill any running session and start a fresh one (after a library change,
-  // an assistant switch, or the Restart button).
+  // an assistant switch, or the terminal's Restart). Either view starts a
+  // new conversation, so the chat's log, quotes and draft go too.
   async function restart() {
+    const op = ++viewOp;
     restartArmed = false;
     running = false;
+    pendingCommand = null;
+    if (view === 'chat') {
+      await ChatPane.start();
+      return;
+    }
+    ChatPane.reset();
     await window.papyr.term.kill?.();
+    if (op !== viewOp) return; // the reader moved on while the old one exited
     term.reset();
     await start();
+  }
+
+  function applyView() {
+    const pane = document.getElementById('term-pane');
+    pane.classList.toggle('view-chat', view === 'chat');
+    pane.classList.toggle('view-term', view === 'terminal');
+    document.getElementById('view-chat').setAttribute('aria-pressed', String(view === 'chat'));
+    document.getElementById('view-term').setAttribute('aria-pressed', String(view === 'terminal'));
+    pane.setAttribute('aria-label', view === 'chat' ? 'Assistant chat' : 'Assistant terminal');
+  }
+
+  // Move the conversation between the views: the terminal resumes the chat's
+  // session in the agent's own interface, and the chat picks up whatever the
+  // terminal last worked on. The view is remembered for this kind of window.
+  async function setView(next, { command = null } = {}) {
+    if (next === view) return;
+    viewOp += 1;
+    view = next;
+    applyView();
+    window.papyr.setUi({ assistantView: view });
+    restartArmed = false;
+    if (view === 'terminal') {
+      pendingCommand = command;
+      term.reset();
+      await start({ handoff: true });
+      if (view !== 'terminal') return; // switched back before it started
+      fit();
+      term.focus();
+    } else {
+      pendingCommand = null;
+      await ChatPane.start({ resume: 'latest' });
+      ChatPane.focus();
+    }
   }
 
   // Switch to the next assistant CLI; the current session is killed and a
@@ -120,6 +188,7 @@ const TermPane = (() => {
     const result = await window.papyr.setAssistant(next);
     if (!result.ok) return;
     assistant = result.assistant;
+    ChatPane.setAssistant(assistant);
     updateNames();
     await restart();
     term.focus();
@@ -143,6 +212,8 @@ const TermPane = (() => {
 
   function updateNames() {
     document.getElementById('assistant-name').textContent = nameOf(assistant);
+    document.getElementById('term-bar-text').textContent =
+      `Same conversation, in ${nameOf(assistant)}\u2019s own terminal program.`;
     document.getElementById('assistant-switch').title =
       assistants.length > 1 ? `Switch to ${nameOf(nextAssistant())} (restarts the session)` : nameOf(assistant);
     for (const fn of listeners) fn(SHORT[assistant] || assistant);
@@ -156,6 +227,8 @@ const TermPane = (() => {
     if (cfg && cfg.assistant) assistant = cfg.assistant;
     if (cfg && Array.isArray(cfg.assistants) && cfg.assistants.length) assistants = cfg.assistants;
     if (cfg && cfg.folder) setFolder(cfg.folder);
+    if (cfg && cfg.view === 'terminal') view = 'terminal';
+    applyView();
     updateNames();
     document.getElementById('assistant-switch').addEventListener('click', () => setConfirmOpen(confirmEl().hidden));
     document.getElementById('assistant-confirm-no').addEventListener('click', () => setConfirmOpen(false));
@@ -170,7 +243,28 @@ const TermPane = (() => {
       }
     });
     restartBtn().addEventListener('click', () => {
+      if (view === 'chat') {
+        ChatPane.start({ resume: 'last' }).then(() => ChatPane.focus()).catch(console.error);
+        return;
+      }
       restart().then(() => term.focus()).catch(console.error);
+    });
+    document.getElementById('view-chat').addEventListener('click', () => setView('chat').catch(console.error));
+    document.getElementById('view-term').addEventListener('click', () => setView('terminal').catch(console.error));
+    document.getElementById('term-back').addEventListener('click', () => setView('chat').catch(console.error));
+    document.getElementById('chat-new').addEventListener('click', () => {
+      ChatPane.start().then(() => ChatPane.focus()).catch(console.error);
+    });
+    ChatPane.init({
+      assistant,
+      kind: cfg && cfg.kind,
+      agentView: cfg && cfg.agentView,
+      hooks: {
+        onStatus: chatStatus,
+        openTerminal: (command) => setView('terminal', { command }).catch(console.error),
+        openPage: (cfg && cfg.openPage) || null,
+        viewOp: () => viewOp,
+      },
     });
 
     term = new Terminal({
@@ -202,9 +296,7 @@ const TermPane = (() => {
 
     term.onData((data) => {
       if (restartArmed) {
-        restartArmed = false;
-        term.reset();
-        start().catch(console.error);
+        restart().catch(console.error);
         return;
       }
       window.papyr.term.input(data);
@@ -212,6 +304,7 @@ const TermPane = (() => {
 
     window.papyr.term.onData((data) => term.write(data));
     window.papyr.term.onExit(({ exitCode }) => {
+      if (view !== 'terminal') return;
       term.write(`\r\n\x1b[2m[${nameOf(assistant)} exited (code ${exitCode}) — press any key or Restart to start it again]\x1b[0m\r\n`);
       restartArmed = true;
       setStatus(false, `Exited (code ${exitCode})`);
@@ -219,11 +312,24 @@ const TermPane = (() => {
 
     new ResizeObserver(() => fit()).observe(document.getElementById('term-pane'));
 
-    return start();
+    return view === 'terminal' ? start() : ChatPane.start();
   }
 
   function focus() {
-    term?.focus();
+    if (view === 'chat') ChatPane.focus();
+    else term?.focus();
+  }
+
+  // A quote from the paper or note: a chip above the chat's composer, or
+  // typed into the terminal's input line. False when there is nowhere to put
+  // it (the terminal session ended). where: { paper, page } for a quote from
+  // a page of a paper, so the chat can link back to it.
+  function quote(text, source, snippet, where) {
+    if (view === 'chat') {
+      ChatPane.addQuote(text, source, where);
+      return true;
+    }
+    return insert(snippet);
   }
 
   // Type text into the assistant's input line, never pressing a key: control
@@ -247,6 +353,7 @@ const TermPane = (() => {
     const route = document.getElementById('term-route');
     route.textContent = folder.split(/[\\/]/).filter(Boolean).pop() || folder;
     route.title = `Runs in ${folder}`;
+    ChatPane.setFolder(folder);
   }
 
   // Called with the assistant's short name now and after every switch.
@@ -255,5 +362,5 @@ const TermPane = (() => {
     fn(SHORT[assistant] || assistant);
   }
 
-  return { init, restart, fit, focus, insert, promptRestart, setFolder, setTheme, onAssistantChange };
+  return { init, restart, fit, focus, insert, quote, promptRestart, setFolder, setTheme, onAssistantChange, view: () => view };
 })();

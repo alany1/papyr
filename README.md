@@ -10,8 +10,13 @@ Claude Code assistant that can see every paper and note.
   Notes are created on first selection and autosaved as you type. Reading mode renders
   markdown + LaTeX (KaTeX, `$…$` and `$$…$$`) Obsidian-style; toggle edit/reading with the
   Edit / Read button in its header, ⌘E, or double-click the rendered view to edit.
-- **Assistant pane** — a real Claude Code session whose working directory is your library,
-  so it can read and write across all papers and notes, and use its own web access.
+- **Assistant pane** — a real Claude Code (or Codex) session whose working directory is
+  your library, so it can read and write across all papers and notes, and use its own web
+  access. It shows as a **chat** by default: replies render as markdown with math, tool
+  steps fold into one line per reply, and the agent's permission requests appear inline
+  with its own choices. **Chat | Terminal** in the header hands the same conversation to
+  the agent's own terminal program (`claude --resume <id>` / `codex resume <id>`) and
+  back.
 
 The top bar carries the Library button, the open paper's collection and title, page
 controls, **Dark mode / Light mode**, **Quote**, and the shortcuts button. The one theme
@@ -100,22 +105,25 @@ into the editor live, and never clobber unsaved typing (you get a Reload / Keep 
 - The library location is stored in `~/Library/Application Support/papyr/config.json`
   (`…/Papyr/config.json` for the packaged app); change it from the folder button at the
   bottom of the Library (the assistant restarts in the new folder).
+- **The assistant pane** shows the agent as a chat by default; its **Terminal** view runs
+  the agent's own terminal program on the same conversation. The View menu and the pane's
+  Show button still name the whole pane "Terminal".
 - **Layouts:** the library starts stacked — the paper on the left, the note over the
-  terminal on the right. **View → Three-Column Layout** puts paper, note and terminal side
+  assistant on the right. **View → Three-Column Layout** puts paper, note and assistant side
   by side; **View → Stacked Layout** goes back. In a window narrower than 1180 px the
   columns stack for the moment (the saved layout is kept) and the Library opens over the
   paper instead of pushing it aside; Esc or choosing a paper closes it.
-- **Rearrange panes** by dragging the note's or terminal's header, or the paper by the
+- **Rearrange panes** by dragging the note's or assistant's header, or the paper by the
   grip in its top-left corner: drop on another pane's left/right edge to make a new
   column, or on its top/bottom half to stack them vertically in one column. Dividers
   resize columns and stacked panes; dragging the paper's edge in three columns splits the
-  rest evenly between note and terminal (the divider between those two sets a custom split). The – button hides a pane (View → Show or
+  rest evenly between note and assistant (the divider between those two sets a custom split). The – button hides a pane (View → Show or
   Hide Paper / Note / Terminal does the same for any pane); a "Show …" button in the top
   bar brings it back to the same place and size. Expand in the note header shows the note
   alone for a while.
 - **Keyboard:** Tab and Shift+Tab move between controls as usual whenever a button, field,
   list row, the note editor, a link in the paper or a divider has focus; elsewhere they show
-  or hide the terminal and the Library. A
+  or hide the assistant and the Library. A
   focused divider moves with the arrow keys (the new size is saved).
 - Layout, sidebar visibility/width, note mode, theme, and last-opened paper persist
   across launches (stored in config.json, not localStorage — Chromium's DOMStorage only
@@ -127,9 +135,12 @@ into the editor live, and never clobber unsaved typing (you get a Reload / Keep 
   it points to — the reference entry, read from the PDF's text. Clicking pins the card
   instead of jumping; its "Go to page" (or ⌘-click on the link) jumps there.
 - **Quote** (the top-bar button, the button that appears over a selection on the page,
-  or ⌘⌥K) puts the current selection (PDF or note) into the assistant input as
-  `"…" (paper, p.N)` without sending it, shows the terminal if it was hidden, and focuses
-  it — select a passage, quote, ask away. With nothing selected it just focuses the assistant.
+  or ⌘⌥K) puts the current selection (PDF or note) into the assistant without sending it,
+  shows the pane if it was hidden, and focuses it — select a passage, quote, ask away. In
+  the chat it becomes a chip with its page above the message box, and the message carries
+  it as `"…" (paper, p.N)`; the page on the chip (and on the sent message) opens that
+  paper at that page. In the terminal that text is typed into the input line. With
+  nothing selected it just focuses the assistant.
 - The keyboard button in the top bar opens the **shortcuts panel**: every keyboard
   shortcut, click one to rebind it (persisted in config as `ui.shortcuts`).
 - The button in the assistant pane's header switches between the `claude` and `codex`
@@ -139,6 +150,30 @@ into the editor live, and never clobber unsaved typing (you get a Reload / Keep 
   press Restart or any key in the terminal pane to start it again. Quote waits for the
   restart: the selection stays and Restart is offered. Each window keeps the assistant
   it started with until you switch it there.
+- **The chat** runs the same installed program headless — Claude Code through the Agent
+  SDK, Codex through `codex app-server` — so it uses your own sign-in, settings, skills and
+  MCP servers, with no API key. Approvals follow your own settings; "for this chat"
+  choices last until the chat ends and are never written to a settings file. ↩ sends,
+  ⇧↩ adds a line, Esc stops a reply, and sending while a request waits declines it. `/`
+  lists the agent's commands; those that need its own interface are listed under "Opens
+  the terminal". + starts a new chat; each launch starts a fresh one. If the program is
+  missing or signed out, the chat says so and offers to open the terminal.
+- Claude Code loads a folder's own settings, hooks and MCP servers as soon as it starts,
+  before it asks anything, so the chat asks once per folder before it starts Claude there
+  ("Trust this folder", with the folder's real path). The answer counts only for the
+  folder it names. Trusted folders are remembered across launches in config.json
+  (`trustedFolders`, by real path); the terminal keeps Claude's own trust prompt. Codex is
+  started in the folder and applies its own folder rules there, as in the terminal.
+- A message sent while a reply runs waits for that reply to stop; if the chat stops first
+  (a switch to the terminal, for example), the message comes back to an empty message box
+  with its quotes. If you have started a newer message there, the waiting one stays in the
+  chat marked "Not sent", with its quotes. A slash command always goes first; quotes go
+  with it only for a skill, and stay as chips for any other command, even one that takes
+  words such as a model name or compaction instructions.
+- Each kind of window remembers its last view (`ui.assistantView` /
+  `workspaceUi.assistantView`: `chat` or `terminal`). Two optional config keys set how the
+  chat draws replies: `agentView.toolActivity` (`one-line-per-reply`, the default, or
+  `every-step`) and `agentView.answerFont` (`sans`, the default, or `serif`).
 
 **Importing from the command line** (no app needed): `npm run import -- <arxiv-or-pdf-url> [collection]`
 uses the same importer as drag-and-drop (arXiv title lookup, dedup) and prints the paper's
@@ -148,9 +183,20 @@ app picks the new file up through its watcher.
 ## Development
 
 - No bundler: plain scripts; xterm.js is loaded from `node_modules` via script tags.
-- `PAPYR_SCREENSHOT=out.png npm start` — captures the window after load and exits.
+- `PAPYR_SCREENSHOT=out.png npm start` — captures the window after load and exits. The window
+  renders offscreen and never appears; the run exits with status 3 if a window was shown.
+  `PAPYR_SCREENSHOT_KIND=workspace` captures the workspace window instead; a run exits with
+  status 2, before opening any window, when that target is unknown or no workspace is open.
 - `npm test` — runs the automated E2E suite against throwaway config + library dirs
   and a stand-in terminal shell (safe while a real Papyr instance is running); exits
   nonzero on failure. A `PAPYR_E2E` launch is refused unless its config, library and
   workspace folders are under the system temp folder and the stand-in shell is in use.
+  The chat view's suite (`src/main/e2e-chat.js`) runs after it against stand-in `claude`
+  and `codex` programs (`scripts/standins`) that replay sessions from
+  `scripts/standins/fixtures`, so no test signs in or calls a model. The fixtures are
+  written by `node scripts/standins/synthetic.js`, except `claude-recorded` and
+  `codex-recorded`, which `scripts/standins/record.js` recorded from the real programs in an
+  empty folder (it keeps only what the replay reads, with no usage, timings or tool output,
+  synthetic ids and no local paths, for reading before it is kept). It refuses to record while
+  `CLAUDE_CONFIG_DIR` or `CODEX_HOME` is set, so a recording uses the program's own sign-in.
 - If node-pty complains about `NODE_MODULE_VERSION`, run `npm run rebuild`.

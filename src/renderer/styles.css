@@ -698,8 +698,9 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
   text-overflow: ellipsis;
   min-width: 0;
 }
-/* The status gives way (ellipsis, full text in its title) so Restart and
-   Hide stay whole in a pane just wider than the narrow cutoff below. */
+/* The status keeps its whole word: the folder, then the assistant's name,
+   give way first. Only at 380 px and below may it wrap or clip (full text
+   in its title). */
 #term-status {
   font-size: 13px;
   font-weight: 400;
@@ -709,7 +710,7 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
 }
 #term-status.running::before {
   content: "";
@@ -754,6 +755,7 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
   #term-pane .pane-header { padding-left: 8px; padding-right: 6px; gap: 4px; }
   #term-pane .tool-name { padding-left: 2px; }
   #term-status {
+    flex-shrink: 1;
     margin-left: 2px;
     white-space: normal;
     line-height: 15px;
@@ -786,3 +788,307 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
 #paper-list li.doc-header .group-add .ic { width: 16px; height: 16px; }
 #paper-list li.doc-header:hover .group-add,
 #paper-list li.doc-header:focus-within .group-add { opacity: 1; }
+
+/* ---- Assistant chat ----
+   The assistant pane shows one session as a chat (default) or the agent's
+   own terminal; the pane's view-chat / view-term class picks which parts
+   show. */
+#term-pane.view-chat .term-only, #term-pane.view-term .chat-only { display: none !important; }
+#view-switch {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  margin-right: 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--line) 55%, transparent);
+}
+.view-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: none;
+  color: var(--mid);
+  font: 500 13px/20px var(--font-ui);
+  padding: 2px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.view-btn .ic { width: 15px; height: 15px; }
+.view-btn:hover { color: var(--accent); }
+.view-btn[aria-pressed="true"] { background: var(--writing); color: var(--accent); font-weight: 600; box-shadow: 0 0 0 1px var(--line); }
+#term-status.busy::before { animation: chat-pulse 1.2s ease-in-out infinite; }
+@keyframes chat-pulse { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { #term-status.busy::before { animation: none; } }
+
+#term-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 4px 22px;
+  background: var(--sel);
+  color: var(--accent);
+  font-size: 13px;
+}
+#term-bar-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The log takes what height there is; the notice and composer keep their
+   own. In a short pane (110 px leaves 64 px below the header) the log
+   keeps a strip and the whole chat scrolls, so a notice's buttons, Send,
+   Stop and quotes can all be reached. */
+#chat { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; font-size: 14px; line-height: 1.45; color: var(--ink); }
+#chat-log {
+  flex: 1 1 0;
+  min-height: 32px;
+  overflow-y: auto;
+  padding: 6px 22px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.chat-divider { align-self: center; color: var(--mid); font-size: 12px; }
+.msg.user {
+  align-self: flex-end;
+  max-width: 88%;
+  background: var(--sel);
+  color: var(--ink);
+  border-radius: 12px 12px 4px 12px;
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+/* sent while a reply was still running: it goes out once that reply stops */
+.msg.user.queued { opacity: 0.6; }
+.msg.user.unsent { opacity: .6; }
+.msg-unsent { color: var(--mid); font-size: 12px; margin-top: 4px; }
+.msg-quote {
+  display: block;
+  margin: 2px 0 7px;
+  padding: 0 0 0 9px;
+  border-left: 2px solid var(--accent);
+  font: italic 14.5px/1.4 var(--font-serif);
+  white-space: normal;
+}
+.msg-quote .quote-source { display: block; font: 600 12px/18px var(--font-ui); color: var(--accent); }
+.msg.agent { display: flex; flex-direction: column; gap: 8px; color: var(--ink); overflow-wrap: anywhere; }
+.msg.agent .md:empty { display: none; }
+.msg.agent.streaming .md:not(:empty)::after { content: "▍"; color: var(--accent); margin-left: 1px; }
+.msg.agent.streaming:has(.md:empty):not(:has(.steps:not([hidden])))::before {
+  content: "Working";
+  color: var(--mid);
+  font-size: 13px;
+}
+
+/* replies: the note's markdown and math, at chat size */
+.md { font: 14px/1.55 var(--font-ui); }
+#chat.font-serif .md { font: 16px/1.5 var(--font-serif); }
+.md > :first-child { margin-top: 0; }
+.md p { margin: 0 0 0.55em; }
+.md p:last-child { margin-bottom: 0; }
+.md h1, .md h2, .md h3, .md h4 { font: 600 15px/1.35 var(--font-ui); margin: 0.9em 0 0.35em; }
+.md ul, .md ol { margin: 0 0 0.55em; padding-left: 1.25em; }
+.md li { margin: 0.2em 0; }
+.md li::marker { color: var(--accent); }
+.md strong { font-weight: 600; }
+.md a { color: var(--accent); }
+.md code { font-family: var(--font-mono); font-size: 0.84em; background: var(--hover); border-radius: 4px; padding: 1px 4px; }
+.md pre { background: var(--writing); border: 1px solid var(--line); border-radius: 6px; padding: 8px 11px; overflow-x: auto; font-size: 13px; margin: 0 0 0.6em; }
+.md pre code { background: none; padding: 0; }
+.md blockquote { margin: 0 0 0.6em; padding: 0 0 0 10px; border-left: 2px solid var(--accent); color: var(--mid); }
+.md table { border-collapse: collapse; margin: 0 0 0.6em; font-size: 13px; }
+.md th, .md td { border: 1px solid var(--line); padding: 3px 8px; }
+.md hr { border: none; border-top: 1px solid var(--line); margin: 0.9em 0; }
+.md img { max-width: 100%; }
+.md .katex { font-size: 1.05em; }
+.md eqn, .md section { display: block; overflow-x: auto; overflow-y: hidden; }
+.md .katex-display { margin: 0.2em 0 0.6em; }
+
+/* tool steps: one summary line per reply that opens to the steps, or
+   (every-step) each step on its own line */
+.steps { align-self: flex-start; max-width: 100%; }
+.steps-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 8px 2px 2px;
+  border-radius: 6px;
+  color: var(--mid);
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+  list-style: none;
+}
+.steps-summary::-webkit-details-marker { display: none; }
+.steps-summary:hover { background: var(--hover); color: var(--ink); }
+.steps-summary .chev { width: 15px; height: 15px; transition: transform 0.12s; }
+.steps[open] > .steps-summary .chev { transform: rotate(90deg); }
+.steps-summary .sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.steps.running .steps-summary .sum::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--accent); vertical-align: 1px; animation: chat-pulse 1.2s ease-in-out infinite; }
+.steps-list { list-style: none; margin: 2px 0 0 9px; padding: 2px 0 2px 12px; border-left: 1px solid var(--line); }
+.step { display: flex; align-items: baseline; gap: 7px; min-width: 0; padding: 1px 0; color: var(--mid); font: 12.5px/19px var(--font-mono); }
+.step .ic { width: 14px; height: 14px; align-self: center; }
+.step-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.step-flag { flex: none; color: var(--faint); font: 12px var(--font-ui); }
+.step.denied .step-flag, .step.failed .step-flag { color: var(--danger); }
+#chat.every-step .steps-summary { display: none; }
+#chat.every-step .steps-list { margin: 0; padding: 0; border-left: none; }
+
+/* a request from the agent, answered with its own choices */
+.approval {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  background: var(--writing);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.approval-title { font: 600 14px/20px var(--font-ui); margin-bottom: 4px; }
+.approval-reason { color: var(--mid); font-size: 13px; margin-bottom: 6px; }
+.approval-detail {
+  margin: 0 0 9px;
+  background: var(--cli);
+  border-radius: 6px;
+  padding: 7px 10px;
+  font: 12.5px/18px var(--font-mono);
+  color: var(--mid);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 132px;
+  overflow: auto;
+}
+.approval-scope { margin: -3px 0 9px; color: var(--warn-fg); font-size: 13px; font-weight: 600; }
+.approval-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.approval-choices .text-btn.accent { background: var(--sel); }
+.approval-outcome { color: var(--mid); font-size: 13px; }
+.approval.allowed .approval-outcome { color: var(--accent); font-weight: 600; }
+.approval.resolved .approval-detail { max-height: 60px; }
+.msg-foot { color: var(--mid); font-size: 12.5px; }
+.msg-foot.error { color: var(--danger); }
+
+#chat-notice {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0 14px 8px 16px;
+  padding: 8px 10px 8px 12px;
+  border-radius: 8px;
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  font-size: 13px;
+}
+#chat-notice-text { flex: 1 1 180px; min-width: 0; }
+.chat-notice-path { display: block; font-family: var(--font-mono); font-size: 0.92em; overflow-wrap: anywhere; }
+#chat-notice .text-btn { color: var(--warn-fg); }
+#chat-notice .text-btn:hover { background: color-mix(in srgb, var(--warn-fg) 14%, transparent); }
+
+#chat-compose { flex: none; display: flex; flex-direction: column; position: relative; padding: 8px 14px 12px 16px; border-top: 1px solid var(--line); }
+#chat-compose-body { min-height: 0; overflow-y: auto; }
+#chat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 7px; max-height: 96px; overflow-y: auto; }
+#chat-chips[hidden] { display: none; }
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 2px 2px 8px;
+  background: var(--writing);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-size: 13px;
+}
+.chip > .ic { width: 15px; height: 15px; color: var(--accent); }
+.chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-family: var(--font-serif); font-style: italic; }
+.chip-source { flex: none; color: var(--accent); font-weight: 600; font-size: 12px; }
+.page-link { border: none; background: none; padding: 0 2px; font: inherit; color: var(--accent); cursor: pointer; border-radius: 4px; }
+.page-link:hover { text-decoration: underline; }
+.msg-quote .page-link { padding: 0; text-align: left; font: 600 12px/18px var(--font-ui); }
+.chip-remove { width: 24px; height: 24px; border: none; background: none; color: var(--mid); border-radius: 5px; display: inline-grid; place-items: center; flex: none; cursor: pointer; }
+.chip-remove:hover { background: var(--sel); color: var(--accent); }
+.chip-remove .ic { width: 14px; height: 14px; }
+#chat-box { position: relative; }
+#chat-input {
+  display: block;
+  width: 100%;
+  min-height: 62px;
+  max-height: 160px;
+  resize: none;
+  background: var(--writing);
+  color: var(--ink);
+  border: 1px solid var(--faint);
+  border-radius: 8px;
+  padding: 8px 46px 8px 10px;
+  font: 14px/20px var(--font-ui);
+  outline: none;
+}
+#chat-input::placeholder { color: var(--mid); }
+#chat-input:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.send-btn {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.send-btn .ic { width: 16px; height: 16px; stroke-width: 2.2; }
+.send-btn[hidden] { display: none; }
+#chat-hint { margin-top: 6px; display: flex; gap: 10px; color: var(--mid); font-size: 12px; white-space: nowrap; overflow: hidden; }
+#chat-hint span:last-child { margin-left: auto; }
+#chat:not(.busy) #chat-hint span:last-child { visibility: hidden; }
+#slash-menu {
+  position: absolute;
+  left: 16px;
+  right: 14px;
+  bottom: calc(100% - 4px);
+  z-index: 5;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--writing);
+  border-radius: 8px;
+  box-shadow: var(--overlay-shadow);
+}
+.slash-group { margin: 6px 8px 2px; font: 600 11.5px/16px var(--font-ui); color: var(--mid); }
+.slash-item { display: flex; align-items: baseline; gap: 10px; padding: 5px 8px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+.slash-item:hover, .slash-item[aria-selected="true"] { background: var(--sel); }
+.slash-name { flex: none; font: 600 13px var(--font-mono); color: var(--accent); }
+.slash-desc { color: var(--mid); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.slash-term { margin-left: auto; color: var(--faint); flex: none; }
+
+/* The folder name gives way first, and below 460 px it goes
+   with the view switch's words (their icons stay): clipped further it
+   shrinks to a letter or two that name no folder. Then the chat's wide
+   margins go. */
+#term-route { flex: 0 1000 auto; }
+/* The assistant's name is the last word to clip. */
+#assistant-switch { flex-shrink: 0.2; }
+/* A stopped session adds Restart, which would leave every word a stub in
+   a mid-width pane: the folder goes and Restart keeps its icon (its name
+   stays in the aria-label and title). */
+@container (max-width: 640px) {
+  #term-pane:has(#term-restart:not([hidden])) #term-route { display: none; }
+  #term-restart span { display: none; }
+}
+@container (max-width: 460px) {
+  #term-route { display: none; }
+  .view-btn span { display: none; }
+  .view-btn { padding: 2px 7px; }
+}
+@container (max-width: 380px) {
+  #chat-log { padding-left: 12px; padding-right: 12px; }
+  #chat-compose { padding-left: 10px; padding-right: 8px; }
+  #chat-hint span:first-child { display: none; }
+  #term-bar-text { display: none; }
+}
+@container (max-width: 280px) {
+  #chat-new { display: none; }
+}
