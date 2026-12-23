@@ -13,7 +13,7 @@
 //   approval        { id, turn, title, tool, detail, reason, choices: [{ id, label, kind }] }
 //   approval-resolved { id, choice, why? }
 //   turn-end        { turn, ok, interrupted, error }
-//   notice          { kind: 'missing' | 'signed-out' | 'error', text }
+//   notice          { kind: 'missing' | 'signed-out' | 'trust' | 'error', text }
 //
 // Approval ids carry the driver's generation, so an answer meant for a
 // stopped driver's request can never answer a later driver's request that
@@ -57,14 +57,21 @@ function create(send) {
   }
 
   // resume: an id, { since, fallback } (see the drivers' resumeId), or null
-  // for a fresh conversation.
-  async function start({ assistant, cwd, resume = null }) {
+  // for a fresh conversation. trusted: whether the user agreed to Claude
+  // loading this folder's own settings (see config.trustFolder); until then
+  // Claude is not started there.
+  async function start({ assistant, cwd, resume = null, trusted = false }) {
     const previous = stop();
     const gen = ++generation;
     lastSession = null;
     const emit = emitFor(gen);
     const impl = DRIVERS[assistant];
     if (!impl) throw new Error('Unknown assistant');
+    if (assistant === 'claude' && !trusted) {
+      emit({ type: 'notice', kind: 'trust', text: cwd });
+      emit({ type: 'status', state: 'stopped' });
+      return { ok: false, needsTrust: true };
+    }
     emit({ type: 'status', state: 'starting' });
     const [{ bin, env }] = await Promise.all([locate.locate(assistant), previous]);
     if (gen !== generation) return { ok: false, superseded: true };

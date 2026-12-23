@@ -176,6 +176,32 @@ function setTheme(theme) {
   return true;
 }
 
+// Folders whose own Claude Code settings the chat may load. Headless,
+// Claude Code does not ask whether a folder is trusted, yet the folder's
+// project and local settings can run startup hooks and MCP servers, so the
+// chat asks once per folder and remembers the answer here, by real path.
+// Claude Code's own files are never written.
+function folderKey(folder) {
+  try {
+    return fs.realpathSync(folder);
+  } catch {
+    return path.resolve(folder);
+  }
+}
+
+function isTrustedFolder(folder) {
+  return Array.isArray(config.trustedFolders) && config.trustedFolders.includes(folderKey(folder));
+}
+
+function trustFolder(folder) {
+  const key = folderKey(folder);
+  const list = Array.isArray(config.trustedFolders) ? config.trustedFolders.filter((f) => typeof f === 'string') : [];
+  if (!list.includes(key)) {
+    config.trustedFolders = [...list, key];
+    save();
+  }
+}
+
 // UI state is kept per window kind: the library window and the workspace
 // window each remember their own layout, sidebar, last-open file.
 function uiFor(kind) {
@@ -216,5 +242,7 @@ function get() {
 
 module.exports = {
   agentView,
+  isTrustedFolder,
+  trustFolder,
   init, get, setLibraryPath, setUi, uiFor, setWorkspacePath, setWorkspaceOpen, setAssistant, getTheme, setTheme, ASSISTANTS,
 };

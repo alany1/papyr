@@ -351,8 +351,14 @@ function register(h) {
     const stopping = s.chat.stop();
     return exclusive(s, async () => {
       await Promise.all([killing, stopping]);
-      return s.chat.start({ assistant: commandOf(s), cwd: s.folder, resume });
+      return s.chat.start({ assistant: commandOf(s), cwd: s.folder, resume, trusted: config.isTrustedFolder(s.folder) });
     });
+  });
+
+  // The user's yes to Claude loading this window's folder settings.
+  ipcMain.handle('chat:trust', (e) => {
+    config.trustFolder(S(e).folder);
+    return { ok: true };
   });
 
   ipcMain.handle('chat:stop', (e) => {

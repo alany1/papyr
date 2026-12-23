@@ -96,8 +96,10 @@ const ChatPane = (() => {
     const words = {
       missing: `${name} is not installed, or Papyr cannot find it on your PATH. Install it, then open the terminal to check.`,
       'signed-out': `${name} is not signed in. Open the terminal to sign in, then come back to the chat.`,
+      trust: `${name} can run startup hooks and MCP servers set up in ${folderName} before it asks you anything. Start it here only if you trust this folder.`,
     };
     $('chat-notice-text').textContent = words[kind] || text;
+    $('chat-notice-trust').hidden = kind !== 'trust';
     $('chat-notice-terminal').hidden = kind === 'error' && state !== 'stopped';
   }
 
@@ -557,7 +559,9 @@ const ChatPane = (() => {
 
   // resume: null for a fresh conversation (the log is cleared), 'latest' when
   // coming back from the terminal, 'last' to restart the same session.
+  let lastResume = null;
   async function start({ resume = null } = {}) {
+    lastResume = resume;
     commands = [];
     if (!resume) {
       reset();
@@ -610,6 +614,11 @@ const ChatPane = (() => {
     $('chat-send').addEventListener('click', send);
     $('chat-stop').addEventListener('click', () => window.papyr.chat.interrupt());
     $('chat-notice-terminal').addEventListener('click', () => hooks.openTerminal(null));
+    $('chat-notice-trust').addEventListener('click', async () => {
+      await window.papyr.chat.trust();
+      await start({ resume: lastResume });
+      input().focus();
+    });
     chat.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && state === 'busy' && e.target !== input()) {
         e.preventDefault();
