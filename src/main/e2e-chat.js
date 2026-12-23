@@ -396,8 +396,14 @@ async function run(win) {
         + ` :: ${terminalLaunches} terminal launches :: ${ownSession} :: ${JSON.stringify(starts('claude')[startsBeforeFlip] || null)}`);
       flipPty.start = realPtyStart;
 
-      // New chat: a fresh conversation and an empty log.
-      await js(`document.getElementById('chat-new').click()`);
+      // New chat: a fresh conversation and an empty log. Terminal chosen
+      // before the new chat is ready opens fresh too, not the old one.
+      const ptyBeforeNew = ptyCmds().length;
+      await js(`document.getElementById('chat-new').click(); document.getElementById('view-term').click();`);
+      const newTerm = await waitUntil(() => ptyCmds().length === ptyBeforeNew + 1) && ptyCmds()[ptyBeforeNew];
+      check('Terminal right after New chat opens a fresh conversation', Boolean(newTerm) && Boolean(ownSession)
+        && !newTerm.includes(ownSession) && /exec claude;/.test(newTerm), `${ownSession} :: ${newTerm}`);
+      await js(`document.getElementById('view-chat').click()`);
       check('New chat starts a fresh conversation', await waitUntil(() => starts('claude').length === 4)
         && !starts('claude')[3].args.some((a) => a.startsWith('--resume')), JSON.stringify(starts('claude')[3]));
       check('New chat clears the log', await js(`document.querySelectorAll('#chat-log .msg').length === 0`));
@@ -765,8 +771,8 @@ async function run(win) {
       check('the workspace folder is asked about separately', !!ws && await ws.win.webContents.executeJavaScript(`!document.getElementById('chat-notice-trust').hidden`, true)
         && starts('claude', fs.realpathSync(ws.folder)).length === 0);
       // Terminal work in that folder, then Chat: the trust prompt holds the
-      // terminal's conversation, and the yes resumes it, keeping a draft
-      // typed in the meantime.
+      // terminal's conversation through a Restart, and the yes resumes it,
+      // keeping a draft typed in the meantime.
       const wsDir = fs.realpathSync(ws.folder);
       const wsJs = (code) => ws.win.webContents.executeJavaScript(code, true);
       const wsUntil = (cond) => wsJs(`(async () => {
@@ -786,11 +792,29 @@ async function run(win) {
       await wsJs(`document.getElementById('view-chat').click()`);
       const wsAsked = await wsUntil(`!document.getElementById('chat-notice').hidden && document.getElementById('chat-notice').dataset.kind === 'trust'`);
       await wsJs(`(() => { const box = document.getElementById('chat-input'); box.value = 'keep this draft'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await wsJs(`document.getElementById('term-restart').click()`);
+      const wsAskedAgain = await wsUntil(`!document.getElementById('chat-notice').hidden && document.getElementById('chat-notice').dataset.kind === 'trust'`);
       await wsJs(`document.getElementById('chat-notice-trust').click()`);
-      check('a yes after Terminal work resumes the terminal\'s conversation', wsAsked && await waitUntil(() => starts('claude', wsDir).length === 1)
+      check('a yes after Terminal work and a Restart resumes the terminal\'s conversation', wsAsked && wsAskedAgain && await waitUntil(() => starts('claude', wsDir).length === 1)
         && resumes(starts('claude', wsDir)[0], termSession), JSON.stringify(starts('claude', wsDir)[0]));
       check('trusting the folder keeps the draft', await wsJs(`document.getElementById('chat-input').value`) === 'keep this draft',
         await wsJs(`document.getElementById('chat-input').value`));
+      await wsUntil(`document.getElementById('term-status').textContent === 'Ready'`);
+      // Terminal chosen while a yes is on its way stays chosen: the yes is
+      // kept, and no chat starts behind the terminal. (The folder is taken
+      // off the in-memory trusted list to bring the prompt back.)
+      config.get().trustedFolders = config.get().trustedFolders.filter((f) => f !== wsDir);
+      await wsJs(`document.getElementById('chat-new').click()`);
+      const wsAskedFresh = await wsUntil(`!document.getElementById('chat-notice').hidden && document.getElementById('chat-notice').dataset.kind === 'trust'`);
+      const wsStartsBefore = starts('claude', wsDir).length;
+      await wsJs(`document.getElementById('chat-notice-trust').click(); document.getElementById('view-term').click();`);
+      const wsTermUp = await waitUntil(() => ws.pty.isRunning());
+      const wsLateChat = await waitUntil(() => starts('claude', wsDir).length > wsStartsBefore || !ws.pty.isRunning(), 2500);
+      check('Terminal chosen while a yes is on its way stays in control', wsAskedFresh && wsTermUp && !wsLateChat && config.isTrustedFolder(wsDir)
+        && await wsJs(`document.getElementById('term-pane').classList.contains('view-term')`),
+      `asked ${wsAskedFresh} :: terminal ${wsTermUp}, running ${ws.pty.isRunning()} :: chat starts ${starts('claude', wsDir).length - wsStartsBefore} :: trusted ${config.isTrustedFolder(wsDir)}`);
+      await wsJs(`document.getElementById('view-chat').click()`);
+      await wsUntil(`document.getElementById('term-status').textContent === 'Ready'`);
       check('each kind of window remembers its own view', config.uiFor('library').assistantView === 'terminal'
         && (config.uiFor('workspace').assistantView || 'chat') === 'chat');
     } else {
@@ -860,6 +884,26 @@ async function run(win) {
       `${chatStarted} :: pty running ${own.pty.isRunning()} :: terminals ${ptyCmds().length} :: chat running ${own.chat.isRunning()}`);
       if (lingerWas === undefined) delete process.env.PAPYR_E2E_SHELL_EXIT_MS;
       else process.env.PAPYR_E2E_SHELL_EXIT_MS = lingerWas;
+
+      // Once a terminal has ended, any key starts a fresh one, as Restart
+      // does, so Chat afterwards shows none of the earlier conversation.
+      await say('Read paper.md');
+      await waitFor(`!!document.querySelector('#chat-log .msg.user')`);
+      await ready();
+      const ptyBeforeKey = ptyCmds().length;
+      await js(`document.getElementById('view-term').click()`);
+      const keyTerm = await waitUntil(() => ptyCmds().length === ptyBeforeKey + 1 && own.pty.isRunning());
+      const logBeforeKey = await js(`document.getElementById('chat-log').childElementCount`);
+      fs.writeFileSync(`${ptyLog}.stop.${ptyCmds()[ptyBeforeKey].split(' ')[0]}`, ''); // the stand-in exits on its own
+      const ended = await waitFor(`/^Exited/.test(document.getElementById('term-status').textContent)`, 4000);
+      await js(`document.querySelector('#term textarea').focus()`);
+      win.webContents.sendInputEvent({ type: 'char', keyCode: 'x' });
+      const keyRestarted = await waitUntil(() => ptyCmds().length === ptyBeforeKey + 2);
+      await js(`document.getElementById('view-chat').click()`);
+      await ready();
+      const logAfterKey = await js(`document.getElementById('chat-log').childElementCount`);
+      check('a key after the terminal ends starts fresh, as Restart does', keyTerm && ended && keyRestarted && logBeforeKey > 0 && logAfterKey === 0,
+        `terminal ${keyTerm}, ended ${ended}, restarted ${keyRestarted} :: chat entries ${logBeforeKey} before, ${logAfterKey} after`);
     }
   } catch (err) {
     check('chat suite ran without throwing', false, err && err.stack);
