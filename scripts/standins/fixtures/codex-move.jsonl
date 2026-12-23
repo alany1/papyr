@@ -1,0 +1,20 @@
+{"d":"in","m":{"id":1,"method":"initialize","params":{}}}
+{"d":"out","m":{"id":1,"result":{"userAgent":"codex/0.179.0"}}}
+{"d":"in","m":{"method":"initialized"}}
+{"d":"in","m":{"id":2,"method":"account/read","params":{}}}
+{"d":"out","m":{"id":2,"result":{"account":{"type":"chatgpt","email":"user@example.com","planType":"plus"},"requiresOpenaiAuth":true}}}
+{"d":"in","m":{"id":3,"method":"thread/start","params":{}}}
+{"d":"out","m":{"id":3,"result":{"thread":{"id":"0199a213-0000-7000-8000-000000000003","cwd":"/tmp/papyr-fixture"},"model":"codex-model","approvalPolicy":"on-request","cwd":"/tmp/papyr-fixture"}}}
+{"d":"in","m":{"id":4,"method":"skills/list","params":{}}}
+{"d":"out","m":{"id":4,"result":{"data":[{"cwd":"/tmp/papyr-fixture","skills":[],"errors":[]}]}}}
+{"d":"in","m":{"id":5,"method":"turn/start","params":{}}}
+{"d":"out","m":{"id":5,"result":{"turn":{"id":"t11","status":"inProgress","items":[]}}}}
+{"d":"out","m":{"method":"turn/started","params":{"threadId":"0199a213-0000-7000-8000-000000000003","turn":{"id":"t11","status":"inProgress","items":[]}}}}
+{"d":"out","m":{"method":"item/started","params":{"threadId":"0199a213-0000-7000-8000-000000000003","turnId":"t11","item":{"type":"fileChange","id":"f11","changes":[{"path":"/tmp/papyr-fixture/notes.md","kind":{"type":"update","move_path":"/tmp/papyr-fixture/archive/notes.md"},"diff":"@@ -1 +1 @@\n-draft\n+final\n"}],"status":"inProgress"}}}}
+{"d":"out","m":{"id":110,"method":"item/fileChange/requestApproval","params":{"threadId":"0199a213-0000-7000-8000-000000000003","turnId":"t11","itemId":"f11","reason":null}}}
+{"d":"in","m":{"id":110,"result":{"decision":"decline"}}}
+{"d":"out","m":{"method":"serverRequest/resolved","params":{"threadId":"0199a213-0000-7000-8000-000000000003","requestId":110}}}
+{"d":"out","m":{"method":"item/completed","params":{"threadId":"0199a213-0000-7000-8000-000000000003","turnId":"t11","item":{"type":"fileChange","id":"f11","changes":[{"path":"/tmp/papyr-fixture/notes.md","kind":{"type":"update","move_path":"/tmp/papyr-fixture/archive/notes.md"},"diff":"@@ -1 +1 @@\n-draft\n+final\n"}],"status":"declined"}}}}
+{"d":"out","m":{"method":"item/started","params":{"threadId":"0199a213-0000-7000-8000-000000000003","turnId":"t11","item":{"type":"agentMessage","id":"m11","text":""}}}}
+{"d":"out","m":{"method":"item/completed","params":{"threadId":"0199a213-0000-7000-8000-000000000003","turnId":"t11","item":{"type":"agentMessage","id":"m11","text":"I left notes.md where it is."}}}}
+{"d":"out","m":{"method":"turn/completed","params":{"threadId":"0199a213-0000-7000-8000-000000000003","turn":{"id":"t11","status":"completed","items":[],"error":null}}}}

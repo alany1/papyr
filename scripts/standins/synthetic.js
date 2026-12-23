@@ -214,6 +214,43 @@ const MAKERS = {
     OUT({ id: 6, result: {} });
     OUT({ method: 'turn/completed', params: { threadId: T, turn: { id: 't10', status: 'interrupted', items: [], error: null } } });
   },
+  // a notebook edit inserting a cell: the request names the cell and where
+  // the new one goes
+  'claude-notebook': () => {
+    IN({ request_id: 'i1', type: 'control_request', request: { subtype: 'initialize' } });
+    OUT({ type: 'control_response', response: { subtype: 'success', request_id: 'i1', response: { commands: [] } } });
+    IN({ type: 'user', message: { role: 'user', content: 'q1' }, parent_tool_use_id: null, session_id: '' });
+    OUT({ type: 'system', subtype: 'init', cwd: W, tools: ['NotebookEdit'], model: 'claude-model', permissionMode: 'default', slash_commands: [], claude_code_version: '2.1.354', ...base, uuid: u() });
+    const input = { notebook_path: `${W}/analysis.ipynb`, cell_id: 'c2', cell_type: 'code', edit_mode: 'insert', new_source: 'print(mask_ratio)' };
+    OUT({ type: 'assistant', message: { id: 'msg_n1', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_n1', name: 'NotebookEdit', input }] }, ...base, uuid: u() });
+    OUT({ type: 'control_request', request_id: 'p1', request: { subtype: 'can_use_tool', tool_name: 'NotebookEdit', input, permission_suggestions: [], tool_use_id: 'toolu_n1' } });
+    IN({ type: 'control_response', response: { subtype: 'success', request_id: 'p1', response: { behavior: 'deny' } } });
+    OUT({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_n1', content: 'The user declined this in Papyr.', is_error: true }] }, ...base, uuid: u() });
+    streamText('msg_n2', 'I left the notebook as it was.');
+    OUT({ type: 'assistant', message: { id: 'msg_n2', role: 'assistant', content: [{ type: 'text', text: 'I left the notebook as it was.' }] }, ...base, uuid: u() });
+    result();
+  },
+  // an edit that also moves the file: the request shows where it goes
+  'codex-move': () => {
+    const T = '0199a213-0000-7000-8000-000000000003';
+    codexOpen();
+    IN({ id: 3, method: 'thread/start', params: {} });
+    OUT({ id: 3, result: { thread: { id: T, cwd: W }, model: 'codex-model', approvalPolicy: 'on-request', cwd: W } });
+    IN({ id: 4, method: 'skills/list', params: {} });
+    OUT({ id: 4, result: { data: [{ cwd: W, skills: [], errors: [] }] } });
+    IN({ id: 5, method: 'turn/start', params: {} });
+    OUT({ id: 5, result: { turn: { id: 't11', status: 'inProgress', items: [] } } });
+    OUT({ method: 'turn/started', params: { threadId: T, turn: { id: 't11', status: 'inProgress', items: [] } } });
+    const fc = { type: 'fileChange', id: 'f11', changes: [{ path: `${W}/notes.md`, kind: { type: 'update', move_path: `${W}/archive/notes.md` }, diff: '@@ -1 +1 @@\n-draft\n+final\n' }], status: 'inProgress' };
+    OUT({ method: 'item/started', params: { threadId: T, turnId: 't11', item: fc } });
+    OUT({ id: 110, method: 'item/fileChange/requestApproval', params: { threadId: T, turnId: 't11', itemId: 'f11', reason: null } });
+    IN({ id: 110, result: { decision: 'decline' } });
+    OUT({ method: 'serverRequest/resolved', params: { threadId: T, requestId: 110 } });
+    OUT({ method: 'item/completed', params: { threadId: T, turnId: 't11', item: { ...fc, status: 'declined' } } });
+    OUT({ method: 'item/started', params: { threadId: T, turnId: 't11', item: { type: 'agentMessage', id: 'm11', text: '' } } });
+    OUT({ method: 'item/completed', params: { threadId: T, turnId: 't11', item: { type: 'agentMessage', id: 'm11', text: 'I left notes.md where it is.' } } });
+    OUT({ method: 'turn/completed', params: { threadId: T, turn: { id: 't11', status: 'completed', items: [], error: null } } });
+  },
   // the thread cannot be resumed
   'codex-resume-fails': () => {
     codexOpen();
