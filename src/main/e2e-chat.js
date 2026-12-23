@@ -770,9 +770,10 @@ async function run(win) {
       })()`, true));
       check('the workspace folder is asked about separately', !!ws && await ws.win.webContents.executeJavaScript(`!document.getElementById('chat-notice-trust').hidden`, true)
         && starts('claude', fs.realpathSync(ws.folder)).length === 0);
-      // Terminal work in that folder, then Chat: the trust prompt holds the
-      // terminal's conversation through a Restart, and the yes resumes it,
-      // keeping a draft typed in the meantime.
+      // Terminal work in that folder, then Chat and straight back to Terminal
+      // before the first terminal has exited, then Chat again: the trust
+      // prompt holds the first terminal's conversation through a Restart, and
+      // the yes resumes it, keeping a draft typed in the meantime.
       const wsDir = fs.realpathSync(ws.folder);
       const wsJs = (code) => ws.win.webContents.executeJavaScript(code, true);
       const wsUntil = (cond) => wsJs(`(async () => {
@@ -789,6 +790,8 @@ async function run(win) {
         type: 'user', sessionId: termSession, cwd: wsDir, uuid: '11111111-0000-4000-8000-000000000001', parentUuid: null,
         timestamp: new Date().toISOString(), message: { role: 'user', content: 'q from the terminal' },
       })}\n`);
+      await wsJs(`document.getElementById('view-chat').click(); document.getElementById('view-term').click();`);
+      await waitUntil(() => ptyCmds().length === ptyBeforeWs + 2 && ws.pty.isRunning());
       await wsJs(`document.getElementById('view-chat').click()`);
       const wsAsked = await wsUntil(`!document.getElementById('chat-notice').hidden && document.getElementById('chat-notice').dataset.kind === 'trust'`);
       await wsJs(`(() => { const box = document.getElementById('chat-input'); box.value = 'keep this draft'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -890,6 +893,7 @@ async function run(win) {
       await say('Read paper.md');
       await waitFor(`!!document.querySelector('#chat-log .msg.user')`);
       await ready();
+      const chatBeforeKey = own.chat.sessionId();
       const ptyBeforeKey = ptyCmds().length;
       await js(`document.getElementById('view-term').click()`);
       const keyTerm = await waitUntil(() => ptyCmds().length === ptyBeforeKey + 1 && own.pty.isRunning());
@@ -898,7 +902,14 @@ async function run(win) {
       const ended = await waitFor(`/^Exited/.test(document.getElementById('term-status').textContent)`, 4000);
       await js(`document.querySelector('#term textarea').focus()`);
       win.webContents.sendInputEvent({ type: 'char', keyCode: 'x' });
-      const keyRestarted = await waitUntil(() => ptyCmds().length === ptyBeforeKey + 2);
+      const keyRestarted = await waitUntil(() => ptyCmds().length === ptyBeforeKey + 2 && own.pty.isRunning());
+      // Chat and straight back before that terminal has exited: the fresh
+      // terminal's conversation goes on, never the chat's from before it.
+      await js(`document.getElementById('view-chat').click(); document.getElementById('view-term').click();`);
+      const backTerm = await waitUntil(() => ptyCmds().length === ptyBeforeKey + 3) && ptyCmds()[ptyBeforeKey + 2];
+      check('Terminal again after a fresh terminal and a quick Chat never resumes the earlier chat', Boolean(chatBeforeKey) && Boolean(backTerm)
+        && !backTerm.includes(chatBeforeKey) && /exec claude;/.test(backTerm), `${chatBeforeKey} :: ${backTerm}`);
+      await waitUntil(() => own.pty.isRunning());
       await js(`document.getElementById('view-chat').click()`);
       await ready();
       const logAfterKey = await js(`document.getElementById('chat-log').childElementCount`);
