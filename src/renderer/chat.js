@@ -81,10 +81,11 @@ const ChatPane = (() => {
   }
   // Any scroll up lets go, however small: a reply redraws many times a
   // second, so a slow scroll never gets far between two redraws. A log with
-  // less to scroll than before also moves up, but not by the reader's hand.
+  // less to scroll than before also moves up, but not by the reader's hand,
+  // and a wheel that hits the bottom can settle 1 px short of it.
   function onScroll() {
     const now = placeNow();
-    if (now.top < last.top && now.room >= last.room) stuck = false;
+    if (now.top < last.top && now.room >= last.room && now.room - now.top > 1) stuck = false;
     else if (now.top !== last.top) stuck = stuck || nearBottom();
     last = now;
   }
