@@ -1,0 +1,24 @@
+{"d":"in","m":{"id":1,"method":"initialize","params":{}}}
+{"d":"out","m":{"id":1,"result":{"userAgent":"codex/0.179.0"}}}
+{"d":"in","m":{"method":"initialized"}}
+{"d":"in","m":{"id":2,"method":"account/read","params":{}}}
+{"d":"out","m":{"id":2,"result":{"account":{"type":"chatgpt","email":"user@example.com","planType":"plus"},"requiresOpenaiAuth":true}}}
+{"d":"in","m":{"id":3,"method":"thread/list","params":{}}}
+{"d":"out","m":{"id":3,"result":{"data":[],"nextCursor":null}}}
+{"d":"in","m":{"id":4,"method":"thread/resume","params":{}}}
+{"d":"out","m":{"id":4,"result":{"thread":{"id":"0199a213-0000-7000-8000-000000000001","cwd":"/tmp/papyr-fixture"},"model":"codex-model","approvalPolicy":"on-request","cwd":"/tmp/papyr-fixture"}}}
+{"d":"in","m":{"id":5,"method":"skills/list","params":{}}}
+{"d":"out","m":{"id":5,"result":{"data":[{"cwd":"/tmp/papyr-fixture","skills":[],"errors":[]}]}}}
+{"d":"in","m":{"id":6,"method":"turn/start","params":{}}}
+{"d":"out","m":{"id":6,"result":{"turn":{"id":"t9","status":"inProgress","items":[]}}}}
+{"d":"out","m":{"method":"turn/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turn":{"id":"t9","status":"inProgress","items":[]}}}}
+{"d":"out","m":{"method":"item/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t9","item":{"type":"agentMessage","id":"m9","text":""}}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t9","itemId":"m9","delta":"Picking "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t9","itemId":"m9","delta":"up "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t9","itemId":"m9","delta":"where "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t9","itemId":"m9","delta":"the "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t9","itemId":"m9","delta":"terminal "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t9","itemId":"m9","delta":"left "}}}
+{"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t9","itemId":"m9","delta":"off."}}}
+{"d":"out","m":{"method":"item/completed","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t9","item":{"type":"agentMessage","id":"m9","text":"Picking up where the terminal left off."}}}}
+{"d":"out","m":{"method":"turn/completed","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turn":{"id":"t9","status":"completed","items":[],"error":null}}}}

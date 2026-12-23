@@ -1,16 +1,20 @@
-// Records the fixtures player.js replays: runs one scripted conversation
+// Records a session for player.js to replay: runs one scripted conversation
 // through Papyr's own drivers (src/main/agent) against the real claude or
-// codex program, logging every line between them, then scrubs the log of
-// anything personal before it is written to fixtures/.
+// codex program, logging every line between them, then keeps only what the
+// replay needs, with synthetic ids, and writes it to the work folder for a
+// person to read before it is copied into fixtures/.
 //
 //   node scripts/standins/record.js claude|codex <path to the real program> <empty work folder>
 //
 // It uses the program's own sign-in and spends a few requests of its plan, so
 // run it only when that is wanted. The conversation:
 //   1. a question with math that makes the agent read a file
-//   2. a request to write a file, allowed
-//   3. a request to write another file, denied
+//   2. a request to create summary.md, allowed once
+//   3. a request to create extra.md, denied
 //   4. a long answer, stopped part way
+// Only the one request in turn 2 is allowed, and only when it is exactly the
+// creation of summary.md in the work folder with no wider access; any other
+// request is denied and the recording stops.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -65,8 +69,15 @@ fs.writeFileSync(path.join(work, 'paper.md'), [
 
 const events = [];
 let waiter = null;
+let driver = null;
+let expecting = null; // the approval the script is waiting for, if any
+let refused = null; // why an approval was refused, which ends the recording
 function emit(ev) {
   events.push(ev);
+  if (ev.type === 'approval' && !(expecting && expecting(ev))) {
+    driver.answer(ev.id, ev.choices.find((c) => c.kind === 'deny').id);
+    refused = refused || `unexpected request: ${ev.title}\n${ev.detail}`;
+  }
   if (waiter && waiter.test(ev)) {
     const w = waiter;
     waiter = null;
@@ -76,91 +87,157 @@ function emit(ev) {
 const until = (test, ms = 240000) => new Promise((resolve, reject) => {
   const hit = events.find(test);
   if (hit) return resolve(hit);
-  waiter = { test, resolve };
-  setTimeout(() => reject(new Error('timed out waiting for the agent')), ms);
+  const timer = setTimeout(() => reject(new Error('timed out waiting for the agent')), ms);
+  waiter = { test, resolve: (ev) => { clearTimeout(timer); resolve(ev); } };
 });
 
+const realWork = fs.realpathSync(work);
+const inWork = (name) => (p) => typeof p === 'string' && [path.join(work, name), path.join(realWork, name)].includes(path.resolve(work, p));
+// The one request allowed: creating summary.md here, nothing wider.
+const isSummaryWrite = (ev) => ev.type === 'approval' && ev.turn === 2
+  && ['Write', 'Edit'].includes(ev.tool) && !ev.scope
+  && Array.isArray(ev.files) && ev.files.length === 1 && inWork('summary.md')(ev.files[0]);
+const isExtraWrite = (ev) => ev.type === 'approval' && ev.turn === 3
+  && ['Write', 'Edit'].includes(ev.tool) && Array.isArray(ev.files) && ev.files.length === 1 && inWork('extra.md')(ev.files[0]);
+
 (async () => {
-  const driver = require(path.join('..', '..', 'src', 'main', 'agent', `${agent}.js`)).create({
+  driver = require(path.join('..', '..', 'src', 'main', 'agent', `${agent}.js`)).create({
     bin: wrapper, env: { ...process.env }, cwd: work, resume: null, emit,
   });
   await driver.start();
   const turnEnd = (n) => until((e) => e.type === 'turn-end' && e.turn === n);
-  const approval = (n) => until((e) => e.type === 'approval' && e.turn === n);
+  const stopIfRefused = () => {
+    if (refused) throw new Error(`stopped: ${refused}`);
+  };
 
   driver.send('Read paper.md and state its loss as a LaTeX formula, then explain it in two sentences.');
   await turnEnd(1);
+  stopIfRefused();
 
+  expecting = isSummaryWrite;
   driver.send('Create a file named summary.md in this folder containing one line: "MAE masks 75% of patches."');
-  const a2 = await approval(2);
-  driver.answer(a2.id, a2.choices[0].id);
+  const a2 = await until((e) => e.type === 'approval' && e.turn === 2);
+  stopIfRefused();
+  driver.answer(a2.id, a2.choices.find((c) => c.id === 'allow' || c.id === 'accept').id);
+  expecting = null;
   await turnEnd(2);
+  stopIfRefused();
 
+  expecting = isExtraWrite;
   driver.send('Create a file named extra.md in this folder containing one line: "extra".');
-  const a3 = await approval(3);
-  driver.answer(a3.id, a3.choices[a3.choices.length - 1].id);
+  const a3 = await until((e) => e.type === 'approval' && e.turn === 3);
+  stopIfRefused();
+  driver.answer(a3.id, a3.choices.find((c) => c.kind === 'deny').id);
+  expecting = null;
   await turnEnd(3);
+  stopIfRefused();
 
   driver.send('Without using any tools, write a 600-word essay on why masking ratios differ between images and text.');
   await until((e) => e.type === 'text-delta' && e.turn === 4 && events.filter((x) => x.type === 'text-delta' && x.turn === 4).length > 8);
   await driver.interrupt();
   await turnEnd(4);
+  stopIfRefused();
 
-  driver.stop();
-  await new Promise((r) => setTimeout(r, 2000));
-  fs.writeFileSync(path.join(work, `${agent}.events.json`), JSON.stringify(events, null, 2));
-  const out = path.join(__dirname, 'fixtures', `${agent}.jsonl`);
+  await driver.stop();
+  const out = path.join(work, `${agent}.jsonl`);
   fs.writeFileSync(out, scrub(fs.readFileSync(raw, 'utf8'), work));
-  console.log(`wrote ${out}`);
-})().catch((err) => {
-  console.error(err);
+  console.log(`wrote ${out}\nRead it whole, then copy it to scripts/standins/fixtures/ if nothing personal is left.`);
+  process.exit(0);
+})().catch(async (err) => {
+  console.error(err.message || err);
+  try { await driver?.stop(); } catch { /* already gone */ }
   process.exit(1);
 });
 
-// ---- scrubbing ---------------------------------------------------------
-// Fixtures are committed: no folder, account, e-mail, or the person's own
-// commands, skills, plugins or servers may stay in them.
-const BUILTIN = new Set(['compact', 'context', 'cost', 'init', 'review', 'pr-comments', 'release-notes', 'security-review', 'todos', 'clear', 'help', 'memory', 'model']);
+// ---- keeping only what the replay needs ------------------------------
+// Fixtures are committed. Each message keeps only the fields the drivers and
+// the SDK read; ids become synthetic; folders, the home folder and the user
+// name are replaced; commands, skills, tools, servers and accounts are
+// dropped or replaced with placeholders.
+const BUILTIN = new Set(['compact', 'context', 'cost', 'init', 'review', 'clear', 'help', 'model']);
 
-function scrubValue(v, swaps) {
+const pick = (o, keys) => {
+  const out = {};
+  for (const k of keys) if (o && o[k] !== undefined) out[k] = o[k];
+  return out;
+};
+
+function keepClaude(m) {
+  const base = pick(m, ['type', 'subtype', 'session_id', 'uuid', 'parent_tool_use_id', 'request_id']);
+  if (m.type === 'control_request') return { ...base, request: pick(m.request, ['subtype', 'tool_name', 'input', 'permission_suggestions', 'tool_use_id', 'title', 'display_name', 'decision_reason']) };
+  if (m.type === 'control_response') {
+    const r = m.response || {};
+    const inner = r.response || {};
+    const kept = pick(inner, ['behavior', 'message', 'updatedInput', 'updatedPermissions']);
+    if (Array.isArray(inner.commands)) kept.commands = inner.commands.filter((c) => BUILTIN.has(c.name)).map((c) => pick(c, ['name', 'description', 'argumentHint']));
+    return { ...base, response: { ...pick(r, ['subtype', 'request_id', 'error']), response: kept } };
+  }
+  if (m.type === 'system' && m.subtype === 'init') return { ...base, cwd: m.cwd, model: 'claude-model', permissionMode: m.permissionMode, claude_code_version: m.claude_code_version, tools: [], slash_commands: (m.slash_commands || []).filter((c) => BUILTIN.has(c)) };
+  if (m.type === 'system') return null; // other system notes (commands_changed, hooks, status) are not replayed
+  if (m.type === 'stream_event') return { ...base, event: m.event };
+  if (m.type === 'assistant' || m.type === 'user') {
+    const msg = m.message || {};
+    return { ...base, ...pick(m, ['error']), message: pick(msg, ['id', 'role', 'content', 'stop_reason']) };
+  }
+  if (m.type === 'result') return { ...base, ...pick(m, ['is_error', 'errors', 'result', 'duration_ms', 'num_turns']) };
+  return null;
+}
+
+const CODEX_NOTES = new Set(['turn/started', 'turn/completed', 'item/started', 'item/completed', 'item/agentMessage/delta', 'serverRequest/resolved', 'error']);
+function keepCodex(m, d) {
+  if (m.method && m.id === undefined) {
+    if (d !== 'in' && !CODEX_NOTES.has(m.method)) return null;
+    return { method: m.method, params: m.params };
+  }
+  if (m.method) return { id: m.id, method: m.method, params: m.params }; // a request either way
+  if (m.error) return { id: m.id, error: pick(m.error, ['code', 'message']) };
+  const r = m.result || {};
+  if (r.userAgent) return { id: m.id, result: { userAgent: 'codex' } };
+  if ('requiresOpenaiAuth' in r) return { id: m.id, result: { account: r.account ? { type: 'chatgpt', email: 'user@example.com', planType: 'plus' } : null, requiresOpenaiAuth: r.requiresOpenaiAuth } };
+  if (Array.isArray(r.data)) return { id: m.id, result: { data: r.data.some((e) => e && e.skills) ? r.data.map((e) => ({ cwd: e.cwd, skills: [], errors: [] })) : [] } };
+  if (r.thread) return { id: m.id, result: { thread: pick(r.thread, ['id', 'cwd']), model: 'codex-model', approvalPolicy: r.approvalPolicy, cwd: r.cwd } };
+  if (r.turn) return { id: m.id, result: { turn: pick(r.turn, ['id', 'status', 'items']) } };
+  return { id: m.id, result: r.decision !== undefined ? { decision: r.decision } : r };
+}
+
+// Stable synthetic ids in place of the real ones, the same id always
+// becoming the same placeholder.
+function synthIds() {
+  const seen = new Map();
+  return (v) => {
+    if (typeof v !== 'string') return v;
+    return v.replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|\b(?:msg|toolu|req|call|srvtoolu)_[A-Za-z0-9]+\b/g, (id) => {
+      if (!seen.has(id)) {
+        const n = String(seen.size + 1).padStart(12, '0');
+        seen.set(id, id.includes('-') ? `00000000-0000-4000-8000-${n}` : `${id.split('_')[0]}_synthetic${n}`);
+      }
+      return seen.get(id);
+    });
+  };
+}
+
+function scrubValue(v, swaps, ids) {
   if (typeof v === 'string') {
-    let s = v;
+    let s = ids(v);
     for (const [from, to] of swaps) s = s.split(from).join(to);
     return s.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, 'user@example.com');
   }
-  if (Array.isArray(v)) return v.map((x) => scrubValue(x, swaps));
+  if (Array.isArray(v)) return v.map((x) => scrubValue(x, swaps, ids));
   if (v && typeof v === 'object') {
     const out = {};
-    for (const [k, x] of Object.entries(v)) out[k] = scrubValue(x, swaps);
+    for (const [k, x] of Object.entries(v)) out[k] = scrubValue(x, swaps, ids);
     return out;
   }
   return v;
 }
 
-function scrubMessage(m) {
-  if (m.type === 'system' && m.subtype === 'init') {
-    m.slash_commands = (m.slash_commands || []).filter((c) => BUILTIN.has(c));
-    for (const k of ['skills', 'agents', 'plugins', 'mcp_servers']) if (k in m) m[k] = [];
-  }
-  const res = m.response && m.response.response;
-  if (m.type === 'control_response' && res) {
-    if (Array.isArray(res.commands)) res.commands = res.commands.filter((c) => BUILTIN.has(c.name));
-    if (Array.isArray(res.agents)) res.agents = [];
-    if (res.account) res.account = { subscriptionType: 'pro' };
-  }
-  if (m.result && m.result.account) m.result.account = { type: 'chatgpt', email: 'user@example.com', planType: 'plus' };
-  if (m.result && Array.isArray(m.result.data) && m.result.data.some((e) => e && e.skills)) {
-    m.result.data = m.result.data.map((e) => ({ ...e, skills: [] }));
-  }
-  return m;
-}
-
 function scrub(text, workDir) {
-  const realWork = fs.realpathSync(workDir);
   const swaps = [[realWork, '/tmp/papyr-fixture'], [workDir, '/tmp/papyr-fixture'], [os.homedir(), '/home/user'], [os.userInfo().username, 'user']];
+  const ids = synthIds();
+  const keep = agent === 'claude' ? keepClaude : keepCodex;
   return text.split('\n').filter(Boolean).map((line) => {
     const entry = JSON.parse(line);
-    entry.m = scrubValue(scrubMessage(entry.m), swaps);
-    return JSON.stringify(entry);
-  }).join('\n') + '\n';
+    const m = keep(entry.m, entry.d);
+    return m ? JSON.stringify({ d: entry.d, m: scrubValue(m, swaps, ids) }) : null;
+  }).filter(Boolean).join('\n') + '\n';
 }

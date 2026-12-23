@@ -12,6 +12,8 @@
 {"d":"out","m":{"method":"turn/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turn":{"id":"t1","status":"inProgress","items":[]}}}}
 {"d":"out","m":{"method":"item/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","item":{"type":"commandExecution","id":"c1","command":"/bin/zsh -lc 'cat paper.md'","cwd":"/tmp/papyr-fixture","status":"inProgress"}}}}
 {"d":"out","m":{"method":"item/completed","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","item":{"type":"commandExecution","id":"c1","command":"/bin/zsh -lc 'cat paper.md'","cwd":"/tmp/papyr-fixture","status":"completed","exitCode":0}}}}
+{"d":"out","m":{"method":"item/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","item":{"type":"commandExecution","id":"c2","command":"/bin/zsh -lc 'cat missing.md'","cwd":"/tmp/papyr-fixture","status":"inProgress"}}}}
+{"d":"out","m":{"method":"item/completed","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","item":{"type":"commandExecution","id":"c2","command":"/bin/zsh -lc 'cat missing.md'","cwd":"/tmp/papyr-fixture","status":"failed","exitCode":1}}}}
 {"d":"out","m":{"method":"item/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","item":{"type":"agentMessage","id":"m1","text":""}}}}
 {"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"The "}}}
 {"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t1","itemId":"m1","delta":"loss "}}}
@@ -46,11 +48,11 @@
 {"d":"in","m":{"id":6,"method":"turn/start","params":{}}}
 {"d":"out","m":{"id":6,"result":{"turn":{"id":"t2","status":"inProgress","items":[]}}}}
 {"d":"out","m":{"method":"turn/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turn":{"id":"t2","status":"inProgress","items":[]}}}}
-{"d":"out","m":{"method":"item/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t2","item":{"type":"fileChange","id":"f6","changes":[{"path":"/tmp/papyr-fixture/summary.md","kind":{"type":"add"},"diff":"line\n"}],"status":"inProgress"}}}}
+{"d":"out","m":{"method":"item/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t2","item":{"type":"fileChange","id":"f6","changes":[{"path":"/tmp/papyr-fixture/summary.md","kind":{"type":"add"},"diff":"summary.md line\n"}],"status":"inProgress"}}}}
 {"d":"out","m":{"id":60,"method":"item/fileChange/requestApproval","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t2","itemId":"f6","reason":null}}}
 {"d":"in","m":{"id":60,"result":{"decision":"accept"}}}
 {"d":"out","m":{"method":"serverRequest/resolved","params":{"threadId":"0199a213-0000-7000-8000-000000000001","requestId":60}}}
-{"d":"out","m":{"method":"item/completed","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t2","item":{"type":"fileChange","id":"f6","changes":[{"path":"/tmp/papyr-fixture/summary.md","kind":{"type":"add"},"diff":"line\n"}],"status":"completed"}}}}
+{"d":"out","m":{"method":"item/completed","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t2","item":{"type":"fileChange","id":"f6","changes":[{"path":"/tmp/papyr-fixture/summary.md","kind":{"type":"add"},"diff":"summary.md line\n"}],"status":"completed"}}}}
 {"d":"out","m":{"method":"item/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t2","item":{"type":"agentMessage","id":"m6","text":""}}}}
 {"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t2","itemId":"m6","delta":"Added "}}}
 {"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t2","itemId":"m6","delta":"`summary.md`."}}}
@@ -59,11 +61,11 @@
 {"d":"in","m":{"id":7,"method":"turn/start","params":{}}}
 {"d":"out","m":{"id":7,"result":{"turn":{"id":"t3","status":"inProgress","items":[]}}}}
 {"d":"out","m":{"method":"turn/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turn":{"id":"t3","status":"inProgress","items":[]}}}}
-{"d":"out","m":{"method":"item/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t3","item":{"type":"fileChange","id":"f7","changes":[{"path":"/tmp/papyr-fixture/extra.md","kind":{"type":"add"},"diff":"line\n"}],"status":"inProgress"}}}}
+{"d":"out","m":{"method":"item/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t3","item":{"type":"fileChange","id":"f7","changes":[{"path":"/tmp/papyr-fixture/extra.md","kind":{"type":"add"},"diff":"extra.md line\n"}],"status":"inProgress"}}}}
 {"d":"out","m":{"id":70,"method":"item/fileChange/requestApproval","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t3","itemId":"f7","reason":null}}}
 {"d":"in","m":{"id":70,"result":{"decision":"decline"}}}
 {"d":"out","m":{"method":"serverRequest/resolved","params":{"threadId":"0199a213-0000-7000-8000-000000000001","requestId":70}}}
-{"d":"out","m":{"method":"item/completed","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t3","item":{"type":"fileChange","id":"f7","changes":[{"path":"/tmp/papyr-fixture/extra.md","kind":{"type":"add"},"diff":"line\n"}],"status":"declined"}}}}
+{"d":"out","m":{"method":"item/completed","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t3","item":{"type":"fileChange","id":"f7","changes":[{"path":"/tmp/papyr-fixture/extra.md","kind":{"type":"add"},"diff":"extra.md line\n"}],"status":"declined"}}}}
 {"d":"out","m":{"method":"item/started","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t3","item":{"type":"agentMessage","id":"m7","text":""}}}}
 {"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t3","itemId":"m7","delta":"Okay, "}}}
 {"d":"out","m":{"method":"item/agentMessage/delta","params":{"threadId":"0199a213-0000-7000-8000-000000000001","turnId":"t3","itemId":"m7","delta":"I "}}}

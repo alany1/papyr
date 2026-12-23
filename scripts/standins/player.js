@@ -1,7 +1,7 @@
 // Stand-in for the claude and codex programs in the end-to-end suite: it
-// replays a session recorded once from the real program (fixtures/, made with
-// record.js) so the chat view is tested against what the agents really send,
-// without a sign-in, a network or a model.
+// replays a fixture session (fixtures/; synthetic.js writes the synthetic
+// ones, record.js records one from the real program) so the chat view is
+// tested without a sign-in, a network or a model.
 //
 // A fixture is JSON lines of { d: 'in' | 'out', m: message }: what the client
 // wrote to the program and what the program wrote back, in order. Each line
@@ -13,8 +13,9 @@
 //
 // The fixture is <dir>/<agent>[-<mode>].jsonl, where dir is
 // $PAPYR_STANDIN_DIR and mode the contents of <dir>/mode if present (for
-// example signed-out). Every line received, and the arguments, are appended
-// to <dir>/<agent>.log as JSON for the suite to check.
+// example signed-out). Every line received, the arguments and the exit are
+// appended to <dir>/<agent>.log as JSON, each with this process's pid, for
+// the suite to check.
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
@@ -26,7 +27,8 @@ if (!dir) {
   process.stderr.write('PAPYR_STANDIN_DIR is not set\n');
   process.exit(2);
 }
-const log = (entry) => fs.appendFileSync(path.join(dir, `${agent}.log`), `${JSON.stringify(entry)}\n`);
+const log = (entry) => fs.appendFileSync(path.join(dir, `${agent}.log`), `${JSON.stringify({ pid: process.pid, ...entry })}\n`);
+process.on('exit', () => log({ exit: true }));
 const modeFile = path.join(dir, 'mode');
 const mode = fs.existsSync(modeFile) ? fs.readFileSync(modeFile, 'utf8').trim() : '';
 const fixture = path.join(__dirname, 'fixtures', `${agent}${mode ? `-${mode}` : ''}.jsonl`);
