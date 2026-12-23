@@ -58,7 +58,7 @@ function stopAssistant(s) {
   s.lastView = null;
   s.terminalSince = 0;
   s.terminalResumed = null;
-  s.awaitingTrust = null;
+  s.held = null;
 }
 
 function commandOf(s) {
@@ -341,11 +341,17 @@ function register(h) {
     const s = S(e);
     s.chat.stop();
     return exclusive(s, async (current) => {
-      // the session the chat last reported, chosen after any earlier step
-      const resume = size && size.handoff ? s.chat.sessionId() : null;
+      // The session the chat last reported, chosen after any earlier step;
+      // else the one its last start was handed and had not yet taken. A
+      // terminal lookup it had not made yet keeps its start time, so the
+      // earlier terminal's work still counts on the way back.
+      const sid = s.chat.sessionId();
+      const held = size && size.handoff && !sid ? s.held : null;
+      const lookup = held && typeof held === 'object' ? held : null;
+      const resume = size && size.handoff ? sid || (lookup ? lookup.fallback : held) : null;
       await s.chat.stop();
       if (!current()) return { ok: false, superseded: true };
-      s.terminalSince = Date.now();
+      s.terminalSince = lookup ? lookup.since : Date.now();
       s.terminalResumed = resume;
       s.lastView = 'terminal';
       return s.pty.start({
@@ -362,30 +368,35 @@ function register(h) {
   // Coming back from the terminal (resume 'latest') picks up the folder's
   // newest session if the terminal touched one, else the session it was
   // handed; an older conversation in the folder is never revived. Otherwise
-  // the chat starts fresh, or ('last') picks up the session it just had.
-  // 'trusted' retries the start the trust prompt held, with the session it
-  // was about to resume.
+  // the chat starts fresh, or ('last', 'trusted') goes on with the
+  // conversation it is on: the session it reported, else the one its last
+  // start was handed (held through the trust prompt, Restart and a start cut
+  // short).
   ipcMain.handle('chat:start', (e, opts) => {
     const s = S(e);
     const want = opts && opts.resume;
     s.pty.kill();
     s.chat.stop();
+    // A fresh start (New chat) drops the old conversation at once, so
+    // Terminal chosen before the new one is ready never resumes it.
+    if (!want) {
+      s.chat.forget();
+      s.held = null;
+    }
     return exclusive(s, async (current) => {
       // 'latest' when the terminal never got to start (a quick reversal) is
       // the chat's own session again.
       const fromTerminal = want === 'latest' && s.lastView === 'terminal';
-      const resume = want === 'trusted' ? s.awaitingTrust
-        : fromTerminal ? { since: s.terminalSince, fallback: s.terminalResumed || null }
-          : want === 'latest' || want === 'last' ? s.chat.sessionId() : null;
+      const resume = fromTerminal ? { since: s.terminalSince, fallback: s.terminalResumed || null }
+        : want ? s.chat.sessionId() || s.held : null;
       await Promise.all([s.pty.kill(), s.chat.stop()]);
       if (!current()) return { ok: false, superseded: true };
       // One resolved path is both the folder Claude would trust and the one
       // it starts in, and the one the trust prompt names.
       const cwd = config.folderKey(s.folder);
       s.lastView = 'chat';
-      const r = await s.chat.start({ assistant: commandOf(s), cwd, resume, trusted: config.isTrustedFolder(cwd) });
-      s.awaitingTrust = r && r.needsTrust ? resume : null;
-      return r;
+      s.held = resume;
+      return s.chat.start({ assistant: commandOf(s), cwd, resume, trusted: config.isTrustedFolder(cwd) });
     });
   });
 
