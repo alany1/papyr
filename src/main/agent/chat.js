@@ -10,10 +10,13 @@
 //   text-delta      { turn, key, text }     streamed piece of one text block
 //   text            { turn, key, text }     that block whole, replacing its pieces
 //   tool            { turn, id, name?, detail?, status: running | done | failed | denied }
-//   approval        { id, turn, title, tool, detail, reason, choices: [{ id, label, kind }] }
+//   approval        { id, turn, title, tool, detail, reason, scope, files,
+//                     changes: [{ path, kind, to }], choices: [{ id, label, kind }] }
 //   approval-resolved { id, choice, why? }
 //   turn-end        { turn, ok, interrupted, error }
 //   notice          { kind: 'missing' | 'signed-out' | 'trust' | 'error', text }
+//   queued-sent     {}                      the message waiting on a stopped reply went out
+//   queued-dropped  {}                      it never went out (the chat stopped, or the agent refused it)
 //
 // Approval ids carry the driver's generation, so an answer meant for a
 // stopped driver's request can never answer a later driver's request that
@@ -50,7 +53,8 @@ function create(send) {
         // after the driver's own 'ready' for the ended turn, so the new
         // turn's 'busy' is the last word
         setImmediate(() => {
-          if (gen === generation) driver?.send(next.text, next.opts);
+          const ok = gen === generation && driver !== null && driver.send(next.text, next.opts) !== false;
+          send({ type: ok ? 'queued-sent' : 'queued-dropped' });
         });
       }
     };
@@ -96,7 +100,10 @@ function create(send) {
   // The driver declines its open requests before the generation moves on, so
   // the renderer hears each one resolved. Resolves once the process is gone.
   function stop() {
-    queued = null;
+    if (queued) {
+      queued = null;
+      send({ type: 'queued-dropped' });
+    }
     if (driver) {
       const d = driver;
       driver = null;

@@ -66,6 +66,9 @@ function create({ bin, env, cwd, resume, emit }) {
   const pending = new Map(); // approval id -> { rpcId, method, params, choices }
   let threadId = null;
   let wanted = null; // the thread asked for, kept while it cannot be resumed
+  // A new thread has nothing to resume until its first turn: `codex resume`
+  // on it fails, so the terminal is handed no id before then.
+  let resumable = false;
   let turnId = null;
   let turn = 0;
   let busy = false;
@@ -161,14 +164,19 @@ function create({ bin, env, cwd, resume, emit }) {
     }
     if (method === 'item/fileChange/requestApproval') {
       const item = items.get(p.itemId) || {};
-      const changes = (item.changes || []).map((c) => ({ path: c.path, kind: c.kind && c.kind.type, body: c.diff }));
+      const changes = (item.changes || []).map((c) => ({
+        path: c.kind && c.kind.move_path ? `${c.path} → ${c.kind.move_path}` : c.path,
+        kind: c.kind && c.kind.type,
+        body: c.diff,
+      }));
       return {
         title: 'Codex wants to edit files',
         tool: 'Edit',
         detail: changesText(changes) || 'Codex did not say which files.',
         reason,
         scope: p.grantRoot ? `Also allows writing anywhere in ${p.grantRoot} for this session` : '',
-        files: changes.map((c) => c.path),
+        files: (item.changes || []).map((c) => c.path),
+        changes: (item.changes || []).map((c) => ({ path: c.path, kind: c.kind && c.kind.type, to: (c.kind && c.kind.move_path) || null })),
       };
     }
     if (method === 'item/permissions/requestApproval') {
@@ -192,6 +200,7 @@ function create({ bin, env, cwd, resume, emit }) {
         reason,
         scope: p.grantRoot ? `Also allows writing anywhere in ${p.grantRoot} for this session` : '',
         files: Object.keys(p.fileChanges || {}),
+        changes: Object.entries(p.fileChanges || {}).map(([path, c]) => ({ path, kind: c.type, to: c.move_path || null })),
       };
     }
     return null;
@@ -256,7 +265,7 @@ function create({ bin, env, cwd, resume, emit }) {
       }
       case 'item/completed': {
         const item = p.item || {};
-        items.set(item.id, item);
+        items.delete(item.id);
         if (item.type === 'agentMessage') {
           emit({ type: 'text', turn, key: item.id, text: item.text || '' });
           return;
@@ -291,6 +300,7 @@ function create({ bin, env, cwd, resume, emit }) {
         });
         emit({ type: 'status', state: 'ready' });
         turnId = null;
+        items.clear();
         return;
       }
       case 'error':
@@ -333,7 +343,9 @@ function create({ bin, env, cwd, resume, emit }) {
     exited = new Promise((resolve) => {
       proc = spawn(bin, ['app-server'], { cwd, env, stdio: ['pipe', 'pipe', 'ignore'] });
       proc.on('error', (err) => {
-        resolve();
+        // also raised by a failed kill; only a process that never started or
+        // has ended counts as gone
+        if (proc.pid === undefined || proc.exitCode !== null || proc.signalCode !== null) resolve();
         fail(err);
       });
       proc.on('exit', () => {
@@ -360,16 +372,19 @@ function create({ bin, env, cwd, resume, emit }) {
       wanted = id;
       emit({ type: 'session', id });
       try {
-        res = await request('thread/resume', { threadId: id, cwd, excludeTurns: true });
+        res = await request('thread/resume', { threadId: id, excludeTurns: true });
       } catch (err) {
         if (closed) return;
         throw new Error(`it could not continue the conversation (${err.message})`);
       }
     } else {
-      res = await request('thread/start', { cwd });
+      // No cwd: the thread takes the folder Codex was started in, and Codex
+      // applies its own trust rules for that folder as in the terminal.
+      res = await request('thread/start', {});
     }
     threadId = res.thread.id;
-    emit({ type: 'session', id: threadId });
+    resumable = Boolean(id);
+    if (resumable) emit({ type: 'session', id: threadId });
     emit({ type: 'info', model: res.model, permissionMode: res.approvalPolicy, version: null });
     listSkills().catch(() => {});
     emit({ type: 'status', state: 'ready' });
@@ -389,6 +404,10 @@ function create({ bin, env, cwd, resume, emit }) {
   function send(text, opts = {}) {
     if (dead || !threadId) return false;
     declineAll('superseded');
+    if (!resumable) {
+      resumable = true;
+      emit({ type: 'session', id: threadId });
+    }
     turn += 1;
     busy = true;
     turnId = null;
@@ -422,22 +441,26 @@ function create({ bin, env, cwd, resume, emit }) {
     await sendInterrupt();
   }
 
-  // Resolves once the process has exited: stdin closes first, and a process
-  // still running after the grace period is killed.
+  // Resolves only once the process has exited: stdin closes first, then a
+  // process still running is sent SIGTERM and at last SIGKILL. A broken
+  // stdin marks the driver dead but leaves the process running, so this
+  // goes by the process's own state.
   function stop() {
     if (closed) return exited;
     declineAll('stopped');
     closed = true;
-    if (proc && !dead) {
-      try { proc.stdin.end(); } catch { /* already closed */ }
-      const p = proc;
-      const timer = setTimeout(() => { if (p.exitCode === null && p.signalCode === null) p.kill(); }, 1500);
-      exited.then(() => clearTimeout(timer));
+    const p = proc;
+    if (p && p.exitCode === null && p.signalCode === null) {
+      try { p.stdin.end(); } catch { /* already closed */ }
+      const alive = () => p.exitCode === null && p.signalCode === null;
+      const term = setTimeout(() => { if (alive()) p.kill('SIGTERM'); }, 1500);
+      const kill = setTimeout(() => { if (alive()) p.kill('SIGKILL'); }, 3000);
+      exited.then(() => { clearTimeout(term); clearTimeout(kill); });
     }
     return exited;
   }
 
-  return { start, send, answer, interrupt, stop, sessionId: () => threadId || wanted, isBusy: () => busy };
+  return { start, send, answer, interrupt, stop, sessionId: () => (resumable && threadId) || wanted, isBusy: () => busy };
 }
 
 module.exports = { create, CHOICES };

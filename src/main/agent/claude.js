@@ -47,11 +47,35 @@ function previewInput(name, input) {
       return [file, ...input.edits.map((e) => editText(e))].join('\n\n');
     }
     if (typeof input.old_string === 'string') return `${file}\n${editText(input)}`;
-    const body = typeof input.content === 'string' ? input.content
-      : typeof input.new_source === 'string' ? input.new_source : '';
+    if (typeof input.notebook_path === 'string') return notebookText(file, input);
+    const body = typeof input.content === 'string' ? input.content : '';
     return body ? `${file}\n${body}` : file;
   }
   return JSON.stringify(input, null, 2);
+}
+
+// The files a tool would write, as { path, kind, to } (the shape Codex
+// approvals carry too): Write creates or replaces the whole file, the
+// others change it in place.
+function changesOf(name, input) {
+  const file = input.file_path || input.notebook_path;
+  if (typeof file !== 'string') return [];
+  if (name === 'Write') return [{ path: file, kind: 'write', to: null }];
+  if (['Edit', 'MultiEdit', 'NotebookEdit'].includes(name)) return [{ path: file, kind: 'update', to: null }];
+  return [];
+}
+
+// A notebook edit replaces a cell's source unless it says insert or delete;
+// an insert goes after the cell it names, or at the top.
+function notebookText(file, input) {
+  const cell = input.cell_id ? `cell ${input.cell_id}` : null;
+  const type = input.cell_type ? `${input.cell_type} ` : '';
+  const what = {
+    insert: `Insert a new ${type}cell ${cell ? `after ${cell}` : 'at the top'}`,
+    delete: `Delete ${cell || 'a cell (none named)'}`,
+  }[input.edit_mode] || `Replace the source of ${cell || 'a cell (none named)'}`;
+  const body = input.edit_mode !== 'delete' && typeof input.new_source === 'string' ? `\n${input.new_source}` : '';
+  return `${file}\n${what}${body}`;
 }
 
 function editText(e) {
@@ -78,6 +102,7 @@ function create({ bin, env, cwd, resume, emit }) {
   let turn = 0;
   let busy = false;
   let signedOut = false;
+  let stoppedTurn = 0; // the turn the user stopped, if it has not ended yet
   let currentMsg = null; // id of the assistant message being streamed
   // Streamed text blocks of the current message not yet completed, in order.
   // The SDK sends each finished block as its own assistant message, always at
@@ -142,6 +167,7 @@ function create({ bin, env, cwd, resume, emit }) {
         reason: opts.decisionReason || opts.description || '',
         scope: '',
         files: isObj && typeof (toolInput.file_path || toolInput.notebook_path) === 'string' ? [toolInput.file_path || toolInput.notebook_path] : [],
+        changes: isObj ? changesOf(toolName, toolInput) : [],
         choices,
       });
     });
@@ -227,12 +253,16 @@ function create({ bin, env, cwd, resume, emit }) {
     if (m.type === 'result') {
       busy = false;
       const errors = Array.isArray(m.errors) ? m.errors : [];
+      // A turn the user stopped can end as an execution error with a
+      // diagnostic of the interrupt itself; it is stopped, not failed.
+      const interrupted = m.subtype === 'error_during_execution' && (errors.length === 0 || stoppedTurn === turn);
+      stoppedTurn = 0;
       emit({
         type: 'turn-end',
         turn,
         ok: m.subtype === 'success' && !m.is_error,
-        interrupted: m.subtype === 'error_during_execution' && errors.length === 0,
-        error: m.is_error ? (errors[0] || (typeof m.result === 'string' ? m.result : '')) : '',
+        interrupted,
+        error: m.is_error && !interrupted ? (errors[0] || (typeof m.result === 'string' ? m.result : '')) : '',
       });
       // Signed out, the chat stays stopped with its notice until a restart.
       emit({ type: 'status', state: signedOut ? 'stopped' : 'ready' });
@@ -326,6 +356,7 @@ function create({ bin, env, cwd, resume, emit }) {
   async function interrupt(why = 'interrupted') {
     if (!q || !busy) return;
     declineAll(why);
+    stoppedTurn = turn;
     await q.interrupt().catch(() => {});
   }
 
@@ -338,7 +369,7 @@ function create({ bin, env, cwd, resume, emit }) {
       try { q?.close(); } catch { /* already gone */ }
     }
     const c = child;
-    if (!c || c.exitCode !== null || c.signalCode !== null) return Promise.resolve();
+    if (!c || c.pid === undefined || c.exitCode !== null || c.signalCode !== null) return Promise.resolve();
     return new Promise((resolve) => {
       const timer = setTimeout(() => { try { c.kill('SIGKILL'); } catch { /* gone */ } }, 3000);
       c.once('exit', () => {
