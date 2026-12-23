@@ -791,15 +791,15 @@ async function run(win) {
         timestamp: new Date().toISOString(), message: { role: 'user', content: 'q from the terminal' },
       })}\n`);
       await wsJs(`document.getElementById('view-chat').click(); document.getElementById('view-term').click();`);
-      await waitUntil(() => ptyCmds().length === ptyBeforeWs + 2 && ws.pty.isRunning());
+      const wsBackInTerm = await waitUntil(() => ptyCmds().length === ptyBeforeWs + 2 && ws.pty.isRunning());
       await wsJs(`document.getElementById('view-chat').click()`);
       const wsAsked = await wsUntil(`!document.getElementById('chat-notice').hidden && document.getElementById('chat-notice').dataset.kind === 'trust'`);
       await wsJs(`(() => { const box = document.getElementById('chat-input'); box.value = 'keep this draft'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       await wsJs(`document.getElementById('term-restart').click()`);
       const wsAskedAgain = await wsUntil(`!document.getElementById('chat-notice').hidden && document.getElementById('chat-notice').dataset.kind === 'trust'`);
       await wsJs(`document.getElementById('chat-notice-trust').click()`);
-      check('a yes after Terminal work and a Restart resumes the terminal\'s conversation', wsAsked && wsAskedAgain && await waitUntil(() => starts('claude', wsDir).length === 1)
-        && resumes(starts('claude', wsDir)[0], termSession), JSON.stringify(starts('claude', wsDir)[0]));
+      check('a yes after Terminal work and a Restart resumes the terminal\'s conversation', wsBackInTerm && wsAsked && wsAskedAgain && await waitUntil(() => starts('claude', wsDir).length === 1)
+        && resumes(starts('claude', wsDir)[0], termSession), `back in Terminal ${wsBackInTerm} :: ${JSON.stringify(starts('claude', wsDir)[0])}`);
       check('trusting the folder keeps the draft', await wsJs(`document.getElementById('chat-input').value`) === 'keep this draft',
         await wsJs(`document.getElementById('chat-input').value`));
       await wsUntil(`document.getElementById('term-status').textContent === 'Ready'`);
@@ -915,6 +915,29 @@ async function run(win) {
       const logAfterKey = await js(`document.getElementById('chat-log').childElementCount`);
       check('a key after the terminal ends starts fresh, as Restart does', keyTerm && ended && keyRestarted && logBeforeKey > 0 && logAfterKey === 0,
         `terminal ${keyTerm}, ended ${ended}, restarted ${keyRestarted} :: chat entries ${logBeforeKey} before, ${logAfterKey} after`);
+
+      // From a terminal resuming a known conversation: Chat, New chat and
+      // Terminal again before that terminal has exited. New chat ends the
+      // conversation, so neither the new terminal nor the next chat resumes it.
+      await say('Read paper.md');
+      await waitFor(`!!document.querySelector('#chat-log .msg.user')`);
+      await ready();
+      const known = own.chat.sessionId();
+      const ptyBeforeNewFlip = ptyCmds().length;
+      await js(`document.getElementById('view-term').click()`);
+      const resumedTerm = await waitUntil(() => ptyCmds().length === ptyBeforeNewFlip + 1 && own.pty.isRunning())
+        && ptyCmds()[ptyBeforeNewFlip].includes(known);
+      await js(`document.getElementById('view-chat').click(); document.getElementById('chat-new').click(); document.getElementById('view-term').click();`);
+      const freshTerm = await waitUntil(() => ptyCmds().length === ptyBeforeNewFlip + 2) && ptyCmds()[ptyBeforeNewFlip + 1];
+      check('Terminal after Chat and New chat from a resumed terminal opens fresh', Boolean(known) && resumedTerm && Boolean(freshTerm)
+        && !freshTerm.includes(known) && /exec claude;/.test(freshTerm), `${known} :: resumed first ${resumedTerm} :: ${freshTerm}`);
+      await waitUntil(() => own.pty.isRunning());
+      const claudeBeforeNextChat = starts('claude').length;
+      await js(`document.getElementById('view-chat').click()`);
+      const nextChat = await waitUntil(() => starts('claude').length === claudeBeforeNextChat + 1) && starts('claude')[claudeBeforeNextChat];
+      check('the next Chat after that New chat does not resume the ended conversation', Boolean(nextChat) && !resumes(nextChat, known),
+        `${known} :: ${JSON.stringify(nextChat)}`);
+      await ready();
     }
   } catch (err) {
     check('chat suite ran without throwing', false, err && err.stack);
