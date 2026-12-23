@@ -63,14 +63,20 @@ const realWork = fs.realpathSync(work);
 const out = path.join(work, `${agent}.jsonl`);
 const rescrub = real === '--rescrub';
 const wrapper = path.join(work, `${agent}-recorder`);
-if (!rescrub) fs.writeFileSync(wrapper, `#!/bin/sh\nexec "${process.execPath}" "${__filename}" --wrap "${real}" "${raw}" "$@"\n`, { mode: 0o755 });
+// A recording writes only into a folder of its own: nothing there is
+// overwritten, and the one file it may let the agent create is new.
+if (!rescrub && fs.readdirSync(work).length) {
+  console.error(`record.js: ${work} is not empty; give it an empty folder`);
+  process.exit(2);
+}
+if (!rescrub) fs.writeFileSync(wrapper, `#!/bin/sh\nexec "${process.execPath}" "${__filename}" --wrap "${real}" "${raw}" "$@"\n`, { mode: 0o755, flag: 'wx' });
 if (!rescrub) fs.writeFileSync(path.join(work, 'paper.md'), [
   '# Masked autoencoders',
   '',
   'We mask a large random subset of image patches (75%) and reconstruct the',
   'missing pixels. The loss is the mean squared error on masked patches only.',
   '',
-].join('\n'));
+].join('\n'), { flag: 'wx' });
 
 const events = [];
 let waiter = null;
@@ -102,7 +108,8 @@ const inWork = (name) => (p) => typeof p === 'string' && [path.join(work, name),
 // 'add'; Claude's Write is a creation only while the file is absent.
 const createsOnly = (name) => (ev) => {
   const c = Array.isArray(ev.changes) && ev.changes.length === 1 ? ev.changes[0] : null;
-  if (!c || c.to || !inWork(name)(c.path) || fs.existsSync(path.join(work, name))) return false;
+  // lstat, so a link (even one to nothing) counts as taken
+  if (!c || c.to || !inWork(name)(c.path) || fs.lstatSync(path.join(work, name), { throwIfNoEntry: false })) return false;
   return agent === 'codex' ? c.kind === 'add' : ev.tool === 'Write' && c.kind === 'write';
 };
 // The one request allowed: creating summary.md here, nothing wider.
@@ -228,6 +235,13 @@ function keepNote(p = {}) {
   return kept;
 }
 
+const APPROVAL_FIELDS = {
+  'item/commandExecution/requestApproval': ['threadId', 'turnId', 'itemId', 'command', 'cwd', 'reason', 'kind', 'availableDecisions', 'networkApprovalContext'],
+  'item/fileChange/requestApproval': ['threadId', 'turnId', 'itemId', 'reason', 'grantRoot', 'availableDecisions'],
+  'item/permissions/requestApproval': ['threadId', 'turnId', 'itemId', 'reason', 'permissions'],
+  execCommandApproval: ['conversationId', 'callId', 'command', 'cwd', 'reason'],
+  applyPatchApproval: ['conversationId', 'callId', 'fileChanges', 'reason', 'grantRoot'],
+};
 const CODEX_NOTES = new Set(['skills/changed', 'turn/started', 'turn/completed', 'item/started', 'item/completed', 'item/agentMessage/delta', 'serverRequest/resolved', 'error']);
 function keepCodex(m, d) {
   if (m.method && m.id === undefined) {
@@ -235,7 +249,13 @@ function keepCodex(m, d) {
     if (!CODEX_NOTES.has(m.method)) return null;
     return { method: m.method, params: keepNote(m.params) };
   }
-  if (m.method) return { id: m.id, method: m.method, params: m.params }; // a request either way
+  if (m.method) {
+    // Papyr's own requests as sent; of the agent's, only what the driver
+    // reads from an approval request, and nothing of any other kind.
+    if (d === 'in') return { id: m.id, method: m.method, params: m.params };
+    const fields = APPROVAL_FIELDS[m.method];
+    return { id: m.id, method: m.method, params: fields ? pick(m.params, fields) : {} };
+  }
   if (m.error) return { id: m.id, error: pick(m.error, ['code', 'message']) };
   const r = m.result || {};
   if (r.userAgent) return { id: m.id, result: { userAgent: 'codex' } };
@@ -243,7 +263,8 @@ function keepCodex(m, d) {
   if (Array.isArray(r.data)) return { id: m.id, result: { data: r.data.some((e) => e && e.skills) ? r.data.map((e) => ({ cwd: e.cwd, skills: [], errors: [] })) : [] } };
   if (r.thread) return { id: m.id, result: { thread: pick(r.thread, ['id', 'cwd']), model: 'codex-model', approvalPolicy: r.approvalPolicy, cwd: r.cwd } };
   if (r.turn) return { id: m.id, result: { turn: keepTurn(r.turn) } };
-  return { id: m.id, result: r.decision !== undefined ? { decision: r.decision } : r };
+  if (d === 'in') return { id: m.id, result: r.decision !== undefined ? { decision: r.decision } : r };
+  return { id: m.id, result: {} }; // a result the replay does not read
 }
 
 // Stable synthetic ids in place of the real ones, the same id always
