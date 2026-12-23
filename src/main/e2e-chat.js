@@ -824,15 +824,17 @@ async function run(win) {
       win.setContentSize(1440, 860);
 
       // An assistant change ends the Codex conversation: Terminal chosen at
-      // once opens Claude without resuming the Codex thread.
+      // once opens Claude fresh. The handoff start that click sends is
+      // usually outdated by the restart before it runs, so this check sees
+      // the user's path, not the cleared session alone.
       const codexThread = sessions.byContents(win.webContents).chat.sessionId();
       const ptyBeforeSwitch = ptyCmds().length;
       await js(`document.getElementById('assistant-switch').click()`);
       await js(`document.getElementById('assistant-confirm-yes').click(); document.getElementById('view-term').click();`);
       const termAfterSwitch = await waitUntil(() => ptyCmds().length > ptyBeforeSwitch) && await waitUntil(() => sessions.byContents(win.webContents).pty.isRunning());
       const switchCmds = ptyCmds().slice(ptyBeforeSwitch);
-      check('Terminal right after an assistant change never resumes the other assistant\'s conversation', Boolean(codexThread) && termAfterSwitch
-        && !switchCmds.some((c) => c.includes(codexThread)), `${codexThread} :: ${JSON.stringify(switchCmds)}`);
+      check('Terminal right after an assistant change opens the new assistant fresh', Boolean(codexThread) && termAfterSwitch
+        && !switchCmds.some((c) => c.includes(codexThread)) && /exec claude;/.test(switchCmds[switchCmds.length - 1] || ''), `${codexThread} :: ${JSON.stringify(switchCmds)}`);
 
       // The library folder was trusted in the first launch: Claude starts
       // there without asking again.
