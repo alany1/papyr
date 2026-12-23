@@ -35,15 +35,16 @@ summary() {
 }
 summary "$OUT" main
 
-# Chat view: two launches over one config. The first runs a conversation end
+# Chat view: three launches over one config, then one over its own. The first runs a conversation end
 # to end and leaves the terminal view chosen; the second checks that view is
-# remembered, with the chat set to list every step in the serif face.
+# remembered, with the chat set to list every step in the serif face; the
+# third takes /resume from the chat to the terminal and back.
 chat() {
   SHELL="$(cd "$(dirname "$0")" && pwd)/e2e-shell.sh" PAPYR_E2E_SHELL_EXIT_MS=500 PAPYR_E2E_PTY_LOG="$AGENTS/pty-$1.log" PAPYR_STANDIN_DIR="$AGENTS/$1" \
     PAPYR_USER_DATA="${2:-$CUD}" PAPYR_LIBRARY="$CLIB" PAPYR_WORKSPACE="$CWS" PAPYR_E2E="$OUT.chat-$1.json" \
     PAPYR_E2E_SUITE=chat PAPYR_E2E_CHAT_PHASE="$1" npx electron .
 }
-mkdir -p "$AGENTS/first" "$AGENTS/second" "$AGENTS/history"
+mkdir -p "$AGENTS/first" "$AGENTS/second" "$AGENTS/resume" "$AGENTS/history"
 chat first
 c1=$?
 summary "$OUT.chat-first.json" "chat, first launch"
@@ -55,9 +56,12 @@ node -e "
 chat second
 c2=$?
 summary "$OUT.chat-second.json" "chat, second launch"
-# A third launch, over a config of its own: earlier messages of a
-# conversation picked in the terminal.
-chat history "$HUD"
+chat resume
 c3=$?
+summary "$OUT.chat-resume.json" "chat, /resume"
+# The launch with a config of its own: earlier messages of a conversation
+# picked in the terminal.
+chat history "$HUD"
+c4=$?
 summary "$OUT.chat-history.json" "chat, history launch"
-[ $code -eq 0 ] && [ $c1 -eq 0 ] && [ $c2 -eq 0 ] && [ $c3 -eq 0 ]
+[ $code -eq 0 ] && [ $c1 -eq 0 ] && [ $c2 -eq 0 ] && [ $c3 -eq 0 ] && [ $c4 -eq 0 ]

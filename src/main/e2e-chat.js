@@ -8,6 +8,8 @@
 //   first   a fresh config: chat is the default view, a conversation runs end
 //           to end, the terminal takes it over and hands it back
 //   second  the same config relaunched: the remembered view and a fresh chat
+//   resume  the same config: /resume from the chat, and conversations that
+//           cannot be resumed
 //   history a fresh config: a conversation picked in the terminal shows its
 //           earlier messages in the chat, with Claude and with Codex
 //
@@ -15,10 +17,12 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const { app, BrowserWindow } = require('electron');
 const config = require('./config');
 const sessions = require('./sessions');
 const locate = require('./agent/locate');
+const { launchCmd } = require('./ptyManager');
 
 const STANDINS = path.join(__dirname, '..', '..', 'scripts', 'standins');
 const standinDir = process.env.PAPYR_STANDIN_DIR;
@@ -154,6 +158,106 @@ async function run(win) {
   const agentTexts = () => js(`[...document.querySelectorAll('#chat-log .msg.agent .md')].map((m) => m.textContent)`);
   const viewerFrame = () => win.webContents.mainFrame.frames.find((f) => f.url.includes('pdfviewer/viewer.html'));
 
+  // Intent (the user's report): /resume typed in a new chat opens the
+  // terminal ready to pick a conversation, with no "No conversation found"
+  // there or back in Chat, and Chat goes on with the picked one.
+  const runResume = async () => {
+    const newChat = async (agent, mode = '') => {
+      setMode(mode);
+      const before = starts(agent).length;
+      await js(`document.getElementById('chat-new').click()`);
+      await waitUntil(() => starts(agent).length === before + 1);
+      await ready();
+      await sleep(300); // the stand-in's lines sent before any message
+    };
+    // The command the next terminal is launched with, once act() opens it.
+    const terminalFrom = async (act) => {
+      const n = ptyCmds().length;
+      await act();
+      await waitUntil(() => ptyCmds().length === n + 1);
+      return ptyCmds()[n] || 'no terminal';
+    };
+    const openTerminal = () => js(`document.getElementById('view-term').click()`);
+    const openChat = async (agent) => {
+      const before = starts(agent).length;
+      await js(`document.getElementById('view-chat').click()`);
+      await waitUntil(() => starts(agent).length === before + 1);
+      return starts(agent)[before];
+    };
+
+    // Claude Code names its session before any message when a startup hook
+    // runs, and never saves one without a message.
+    await newChat('claude', 'announced');
+    const early = await terminalFrom(openTerminal);
+    check('Terminal from a new chat never resumes a session Claude has not saved', /exec claude;/.test(early), early);
+    await openChat('claude');
+    await ready();
+    await newChat('claude', 'announced');
+    const typedBefore = ptyTyped();
+    const picking = await terminalFrom(() => say('/resume'));
+    check('/resume in a new chat opens a fresh Claude terminal already on its /resume list', /exec claude \/resume;/.test(picking), picking);
+    await sleep(500);
+    check('/resume is not left typed and unsent', ptyTyped() === typedBefore, JSON.stringify(ptyTyped().slice(typedBefore.length)));
+    await openChat('claude');
+    await ready();
+
+    // A conversation Claude can no longer find says so once: Restart and the
+    // terminal both start fresh instead of asking for it again.
+    for (const next of ['Restart', 'Terminal']) {
+      await newChat('claude');
+      await say('Why so much masking?');
+      await waitFor(`!!${lastReply} && !${lastReply}.classList.contains('streaming')`);
+      await ready();
+      const known = sessions.byContents(win.webContents).chat.sessionId();
+      const resumed = await terminalFrom(openTerminal);
+      setMode('unsaved');
+      const failing = await openChat('claude');
+      const told = await waitFor(`!document.getElementById('chat-notice').hidden && document.getElementById('term-status').textContent === 'Stopped'
+        && document.getElementById('chat-notice').textContent.includes('No conversation found')`);
+      setMode('');
+      const before = starts('claude').length;
+      if (next === 'Restart') {
+        await js(`document.getElementById('term-restart').click()`);
+        const again = await waitUntil(() => starts('claude').length === before + 1) && starts('claude')[before];
+        check('Restart after a conversation Claude cannot find starts fresh', resumed.includes(known) && resumes(failing, known) && told
+          && Boolean(again) && !resumes(again, known) && await ready(), `${known} :: ${resumed} :: told ${told} :: ${JSON.stringify(again)}`);
+      } else {
+        const cmd = await terminalFrom(openTerminal);
+        check('Terminal after a conversation Claude cannot find starts fresh', resumed.includes(known) && resumes(failing, known) && told
+          && /exec claude;/.test(cmd), `${known} :: ${resumed} :: told ${told} :: ${cmd}`);
+        await openChat('claude');
+        await ready();
+      }
+    }
+
+    // Codex saves nothing when a conversation is only picked, so its own
+    // report of the open one is what brings Chat to it.
+    await js(`document.getElementById('assistant-switch').click()`);
+    await js(`document.getElementById('assistant-confirm-yes').click()`);
+    await waitUntil(() => starts('codex').length === 1);
+    await ready();
+    const picker = await terminalFrom(() => say('/resume'));
+    check('/resume in a new Codex chat opens Codex on its list of conversations', /exec codex \$alone resume;/.test(picker), picker);
+    const picked = '0199a213-0000-7000-8000-000000000001';
+    fs.writeFileSync(`${ptyLog}.open.${picker.split(' ')[0]}`, picked);
+    await sleep(1000);
+    setMode('resumed');
+    await openChat('codex');
+    const askedFor = () => libraryLog('codex').filter((e) => e.in && e.in.method === 'thread/resume').map((e) => e.in.params.threadId);
+    check('Chat goes on with the conversation picked in Codex\'s list', await waitUntil(() => askedFor().length === 1) && askedFor()[0] === picked
+      && await ready(), JSON.stringify(askedFor()));
+
+    // Codex's shared background server keeps a conversation locked for a
+    // while after its terminal closes, which would refuse it to Chat.
+    const bin = fs.mkdtempSync(path.join(standinDir, 'codex-bin-'));
+    const launch = (help) => {
+      fs.writeFileSync(path.join(bin, 'codex'), `#!/bin/sh\n[ "$1" = --help ] && echo "${help}" || echo "$@"\n`, { mode: 0o755 });
+      return execFileSync('/bin/sh', ['-c', launchCmd('codex', picked)], { env: { PATH: `${bin}:/usr/bin:/bin` }, encoding: 'utf8' }).trim();
+    };
+    check('the Codex terminal keeps its conversation to itself', launch('--no-daemon  Run without the server') === `--no-daemon resume ${picked}`, launch('--no-daemon'));
+    check('an older Codex without that option still starts', launch('no such option') === `resume ${picked}`, launch('no such option'));
+  };
+
   try {
     const lib = config.get().libraryPath;
     libraryDir = fs.realpathSync(lib);
@@ -185,7 +289,8 @@ async function run(win) {
         const toTerminal = async (command) => {
           const before = ptyCmds().length;
           await say(command);
-          await waitUntil(() => ptyCmds().length === before + 1 && ptyTyped().endsWith(command));
+          // /resume is part of the launch, not typed (the resume launch checks it)
+          await waitUntil(() => ptyCmds().length === before + 1 && (command === '/resume' || ptyTyped().endsWith(command)));
         };
         const toChat = async () => {
           const before = starts(agent).length;
@@ -300,6 +405,8 @@ async function run(win) {
         addTurn: () => setMode('picked-again'),
       });
       setMode('');
+    } else if (phase === 'resume') {
+      await runResume();
     } else if (phase === 'first') {
       // Intent (the approved plan): the chat is the default view, the
       // terminal one click away; nothing runs in a terminal until asked.
@@ -834,7 +941,7 @@ async function run(win) {
       const ptyBeforeCodex = ptyCmds().length;
       await js(`document.getElementById('chat-send').click()`);
       check('Send opens the terminal for a terminal command, on the Codex thread', await waitUntil(() => ptyCmds().length === ptyBeforeCodex + 1)
-        && ptyCmds()[ptyBeforeCodex].includes(`exec codex resume ${thread};`), `${thread} :: ${ptyCmds().slice(-1)}`);
+        && ptyCmds()[ptyBeforeCodex].includes(`exec codex $alone resume ${thread};`), `${thread} :: ${ptyCmds().slice(-1)}`);
       setMode('resumed');
       await js(`document.getElementById('view-chat').click()`);
       check('Chat resumes the Codex thread', await waitUntil(() => libraryLog('codex').some((e) => e.in && e.in.method === 'thread/resume' && e.in.params.threadId === thread)));
@@ -881,7 +988,7 @@ async function run(win) {
       const ptyBeforeEmpty = ptyCmds().length;
       await js(`document.getElementById('view-term').click()`);
       check('Terminal right after New chat starts Codex fresh, not on an empty thread', await waitUntil(() => ptyCmds().length === ptyBeforeEmpty + 1)
-        && /exec codex;/.test(ptyCmds()[ptyBeforeEmpty]), ptyCmds()[ptyBeforeEmpty]);
+        && /exec codex \$alone;/.test(ptyCmds()[ptyBeforeEmpty]), ptyCmds()[ptyBeforeEmpty]);
       await js(`document.getElementById('view-chat').click()`);
       await waitUntil(() => starts('codex').length === startsBeforeEmpty + 2);
       await ready();
@@ -899,7 +1006,7 @@ async function run(win) {
       const ptyBeforeRejected = ptyCmds().length;
       await js(`document.getElementById('view-term').click()`);
       check('Terminal after a refused first message starts Codex fresh', await waitUntil(() => ptyCmds().length === ptyBeforeRejected + 1)
-        && /exec codex;/.test(ptyCmds()[ptyBeforeRejected]), ptyCmds()[ptyBeforeRejected]);
+        && /exec codex \$alone;/.test(ptyCmds()[ptyBeforeRejected]), ptyCmds()[ptyBeforeRejected]);
       const startsBeforeBack = starts('codex').length;
       await js(`document.getElementById('view-chat').click()`);
       await waitUntil(() => starts('codex').length === startsBeforeBack + 1);
@@ -1022,7 +1129,7 @@ async function run(win) {
       // assistant is still Codex, chosen in the first launch.
       check('the remembered terminal view opens at launch', await waitFor(`document.getElementById('term-pane').classList.contains('view-term')`)
         && await waitUntil(() => ptyCmds().length === 1), ptyCmds().join(' | '));
-      check('a launch starts the terminal fresh, not resumed', /exec codex;/.test(ptyCmds()[0] || ''), ptyCmds()[0]);
+      check('a launch starts the terminal fresh, not resumed', /exec codex \$alone;/.test(ptyCmds()[0] || ''), ptyCmds()[0]);
       check('no headless agent runs in terminal view', starts('codex').length === 0);
       const ws = sessions.byKind('workspace');
       check('the workspace window still opens in chat view', !!ws && await ws.win.webContents.executeJavaScript(`(async () => {

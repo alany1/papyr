@@ -9,7 +9,8 @@
 // shape; the recorded 'out' lines after it are then written back until the
 // next 'in' line. A line arriving while replies are still going out (an
 // interrupt while a reply streams) drops the rest, as the real program stops.
-// Answers to the client's own requests take the client's live request id.
+// Answers to the client's own requests take the client's live request id. A
+// last line { d: 'exit', code } ends the program once its replies are out.
 //
 // The fixture is <dir>/<agent>[-<mode>].jsonl, where dir is
 // $PAPYR_STANDIN_DIR and mode the contents of <dir>/mode if present (for
@@ -58,9 +59,12 @@ function pump() {
   timer = setTimeout(() => {
     timer = null;
     const next = queue.shift();
-    if (!next) return;
+    if (!next) {
+      if (script[cursor] && script[cursor].d === 'exit') process.exit(script[cursor].code);
+      return;
+    }
     process.stdout.write(`${JSON.stringify(next)}\n`);
-    if (queue.length) pump();
+    if (queue.length || (script[cursor] && script[cursor].d === 'exit')) pump();
   }, GAP);
 }
 

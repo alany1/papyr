@@ -126,6 +126,21 @@ function codex() {
 const MAKERS = {
   claude,
   codex,
+  // Claude Code with a startup hook: its lines carry the session id before
+  // any message, while the session is not saved yet
+  'claude-announced': () => {
+    claude();
+    const hook = { type: 'system', hook_id: 'h1', hook_name: 'SessionStart:startup', hook_event: 'SessionStart', session_id: S };
+    lines.splice(2, 0,
+      { d: 'out', m: { ...hook, subtype: 'hook_started', uuid: u() } },
+      { d: 'out', m: { ...hook, subtype: 'hook_response', output: '', stdout: '', stderr: '', exit_code: 0, outcome: 'success', uuid: u() } });
+  },
+  // Claude Code asked to resume a session it never saved
+  'claude-unsaved': () => {
+    IN({ request_id: 'i1', type: 'control_request', request: { subtype: 'initialize' } });
+    result('error_during_execution', { num_turns: 0, errors: [`No conversation found with session ID: ${S}`] });
+    lines.push({ d: 'exit', code: 1 });
+  },
   'claude-signed-out': () => {
   IN({ request_id: 'i1', type: 'control_request', request: { subtype: 'initialize' } });
   OUT({ type: 'control_response', response: { subtype: 'success', request_id: 'i1', response: { commands: [] } } });

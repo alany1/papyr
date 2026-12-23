@@ -158,6 +158,11 @@ into the editor live, and never clobber unsaved typing (you get a Reload / Keep 
   lists the agent's commands; those that need its own interface are listed under "Opens
   the terminal". + starts a new chat; each launch starts a fresh one. If the program is
   missing or signed out, the chat says so and offers to open the terminal.
+- **/resume** in the chat opens the terminal on the agent's own list of earlier
+  conversations; pick one there and **Chat** goes on with it. Claude Code leaves
+  conversations held only in the chat out of its list. Codex runs in the terminal without
+  its shared background server (`--no-daemon`, where the installed version has it), which
+  would otherwise keep a conversation locked for a minute after the terminal closes.
 - Claude Code loads a folder's own settings, hooks and MCP servers as soon as it starts,
   before it asks anything, so the chat asks once per folder before it starts Claude there
   ("Trust this folder", with the folder's real path). The answer counts only for the
@@ -197,7 +202,7 @@ app picks the new file up through its watcher.
   and a stand-in terminal shell (safe while a real Papyr instance is running); exits
   nonzero on failure. A `PAPYR_E2E` launch is refused unless its config, library and
   workspace folders are under the system temp folder and the stand-in shell is in use.
-  The chat view's suite (`src/main/e2e-chat.js`) runs after it against stand-in `claude`
+  The chat view's suite (`src/main/e2e-chat.js`) runs after it, in four launches, against stand-in `claude`
   and `codex` programs (`scripts/standins`) that replay sessions from
   `scripts/standins/fixtures`, so no test signs in or calls a model. The fixtures are
   written by `node scripts/standins/synthetic.js`, except `claude-recorded` and

@@ -11,7 +11,16 @@
 # logs "exit <pid>" to $PAPYR_E2E_PTY_LOG.starts as it goes, after
 # $PAPYR_E2E_SHELL_EXIT_MS when set: the chat suite sets it so the shell takes
 # a moment to exit, as a real agent saving its session does.
+# A thread id written to $PAPYR_E2E_PTY_LOG.open.<pid> is reported as the
+# conversation now open, the way Codex tells its terminal (OSC 7577, signed
+# with the $OSC7577_TOKEN the terminal gave it).
 log="$PAPYR_E2E_PTY_LOG"
+b64() { printf '%s' "$1" | base64; }
+report() {
+  body="pid=$$:time=$(date +%s):argv=$(b64 /opt/codex),$(b64 resume),$(b64 "$1")"
+  mac=$(printf '%s:%s' "$body" "$OSC7577_TOKEN" | shasum -a 256 | cut -d' ' -f1)
+  printf '\033]7577;%s:mac=%s\033\\' "$body" "$mac"
+}
 linger=$(awk "BEGIN { print ${PAPYR_E2E_SHELL_EXIT_MS:-0} / 1000 }")
 trap 'sleep "$linger"; echo "exit $$" >> "$log.starts"; kill "$reader" 2>/dev/null; exit 0' HUP TERM
 echo "start $$ $(pwd -P)" >> "$log.starts"
@@ -22,7 +31,13 @@ stty raw -echo
 exec 3<&0
 cat <&3 >> "$log" &
 reader=$!
-while [ ! -e "$log.stop.$$" ]; do sleep 0.1; done
+while [ ! -e "$log.stop.$$" ]; do
+  if [ -e "$log.open.$$" ]; then
+    report "$(cat "$log.open.$$")"
+    rm -f "$log.open.$$"
+  fi
+  sleep 0.1
+done
 rm -f "$log.stop.$$"
 kill "$reader"
 exit 0
