@@ -123,15 +123,16 @@
   // Quote the current selection into the assistant input and focus it (⌘⌥K
   // or the top-bar button). The PDF viewer forwards its selection via
   // postMessage; a selection in the note pane is quoted directly; with no
-  // selection it just jumps focus. Nothing is submitted. With the session
-  // ended nothing is inserted: the selection stays and Restart is offered.
+  // selection it just jumps focus. Nothing is submitted. The chat always
+  // takes a quote as a chip; the terminal view, with its session ended,
+  // inserts nothing: the selection stays and Restart is offered.
   const oneLine = (t) => String(t || '').replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, ' ').trim();
-  function quoteToAssistant(text, source) {
+  function quoteToAssistant(text, source, where) {
     const clean = oneLine(text).slice(0, 4000);
     const snippet = clean ? `"${clean}" (${oneLine(source)}) ` : '';
     Layout.reveal('term');
     dismissDrawer();
-    if (snippet && !TermPane.quote(clean, oneLine(source), snippet)) {
+    if (snippet && !TermPane.quote(clean, oneLine(source), snippet, where)) {
       TermPane.promptRestart('quote');
       window.__papyrLastQuote = null; // diagnostics / tests
       return;
@@ -314,6 +315,28 @@
     updatePageControls();
   }
 
+  // A quote's page link: open that paper if another is showing, then move
+  // to the page with the viewer's own page steps once it has reported its
+  // pages.
+  let pendingPage = null;
+  function gotoPage(page) {
+    if (!pageInfo) {
+      pendingPage = page;
+      return;
+    }
+    const delta = Math.min(pageInfo.pages, Math.max(1, page)) - pageInfo.page;
+    if (delta) pdfFrame.contentWindow?.postMessage({ type: 'papyr-goto-page', delta }, '*');
+  }
+  async function openQuotedPage(paper, page) {
+    Layout.reveal('pdf');
+    if (!selected || selected.relPath !== paper.relPath) {
+      pendingPage = page;
+      await selectPaper(paper);
+      return;
+    }
+    gotoPage(page);
+  }
+
   async function selectPaper(paper, ev) {
     dismissDrawer(ev);
     if (selected && selected.relPath === paper.relPath) return;
@@ -329,6 +352,7 @@
   function clearSelection() {
     selected = null;
     pageInfo = null;
+    pendingPage = null;
     closeFind();
     findInput.value = '';
     pdfFrame.removeAttribute('src');
@@ -774,12 +798,17 @@
       const source = [selected ? selected.base : 'paper', d.page ? `p.${d.page}` : null]
         .filter(Boolean)
         .join(', ');
-      quoteToAssistant(d.text, source);
+      quoteToAssistant(d.text, source, selected && Number.isInteger(d.page) ? { paper: selected, page: d.page } : undefined);
     } else if (d && d.type === 'papyr-shortcut' && typeof d.combo === 'string') {
       Shortcuts.trigger(d.combo); // a pane/sidebar toggle pressed inside the PDF frame
     } else if (d && d.type === 'papyr-page' && Number.isInteger(d.page) && Number.isInteger(d.pages)) {
       pageInfo = { page: d.page, pages: d.pages };
       updatePageControls();
+      if (pendingPage !== null) {
+        const page = pendingPage;
+        pendingPage = null;
+        gotoPage(page);
+      }
     } else if (d && d.type === 'papyr-find-open') {
       openFind(typeof d.seed === 'string' ? d.seed : '');
     } else if (d && d.type === 'papyr-find-state') {
@@ -870,5 +899,6 @@
     kind: 'library',
     view: ui.assistantView,
     agentView: cfg.agentView,
+    openPage: openQuotedPage,
   });
 })().catch(console.error);

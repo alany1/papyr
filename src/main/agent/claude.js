@@ -5,6 +5,8 @@
 //
 // Emits the chat event model (see chat.js) through `emit`.
 
+const { spawn } = require('child_process');
+
 const SIGNED_OUT = new Set(['authentication_failed', 'oauth_org_not_allowed']);
 
 // Claude's own permission suggestions can name a settings file as their
@@ -35,13 +37,53 @@ function describeTool(name, input = {}) {
   return { name, detail: detail ? String(detail).split('\n')[0].slice(0, 300) : '' };
 }
 
+// What an approval would do, as the tool was asked: the command, or the file
+// with the text it writes, replaces or deletes.
+function previewInput(name, input) {
+  if (typeof input.command === 'string') return input.command;
+  if (typeof input.file_path === 'string' || typeof input.notebook_path === 'string') {
+    const file = input.file_path || input.notebook_path;
+    if (Array.isArray(input.edits)) {
+      return [file, ...input.edits.map((e) => editText(e))].join('\n\n');
+    }
+    if (typeof input.old_string === 'string') return `${file}\n${editText(input)}`;
+    const body = typeof input.content === 'string' ? input.content
+      : typeof input.new_source === 'string' ? input.new_source : '';
+    return body ? `${file}\n${body}` : file;
+  }
+  return JSON.stringify(input, null, 2);
+}
+
+function editText(e) {
+  const lines = (prefix, text) => String(text || '').split('\n').map((l) => `${prefix} ${l}`).join('\n');
+  const parts = [];
+  if (e.replace_all) parts.push('(every occurrence)');
+  parts.push(lines('-', e.old_string));
+  if (e.new_string) parts.push(lines('+', e.new_string));
+  else parts.push('(deleted)');
+  return parts.join('\n');
+}
+
+const DECLINED = {
+  superseded: 'The user sent a new message instead of answering.',
+  interrupted: 'The user stopped the reply instead of answering.',
+  stopped: 'The chat ended before the user answered.',
+};
+
 function create({ bin, env, cwd, resume, emit }) {
   let q = null;
+  let child = null;
   let closed = false;
   let sessionId = null;
   let turn = 0;
   let busy = false;
+  let signedOut = false;
   let currentMsg = null; // id of the assistant message being streamed
+  // Streamed text blocks of the current message not yet completed, in order.
+  // The SDK sends each finished block as its own assistant message, always at
+  // content index 0, so a completion takes the oldest open streamed block.
+  let openBlocks = [];
+  let looseSeq = 0;
   const pending = new Map(); // approval id -> { resolve, suggestions, input, toolId }
   const declined = new Set(); // tool use ids the user said no to
   const inbox = []; // user messages waiting for the SDK to pull them
@@ -65,12 +107,21 @@ function create({ bin, env, cwd, resume, emit }) {
   }
 
   async function canUseTool(toolName, toolInput, opts) {
+    // A question form, not a permission: the chat has no form to show, so
+    // Claude is told it went unanswered and asks in its reply instead.
+    if (toolName === 'AskUserQuestion') {
+      return {
+        behavior: 'deny',
+        message: 'The user has not answered: Papyr cannot show question forms. Ask the question in your reply and the user will answer in the chat.',
+      };
+    }
     const id = `c${++approvalSeq}`;
     const suggestions = toSession(opts.suggestions);
     const tool = describeTool(toolName, toolInput);
     const choices = [{ id: 'allow', label: 'Allow', kind: 'allow' }];
     if (suggestions.length) choices.push({ id: 'always', label: alwaysLabel(suggestions), kind: 'allow' });
     choices.push({ id: 'deny', label: 'Deny', kind: 'deny' });
+    const isObj = toolInput && typeof toolInput === 'object';
     return new Promise((resolve) => {
       pending.set(id, { resolve, suggestions, input: toolInput, toolId: opts.toolUseID });
       const finish = () => {
@@ -87,21 +138,13 @@ function create({ bin, env, cwd, resume, emit }) {
         toolId: opts.toolUseID || null,
         title: opts.title || `Claude wants to use ${opts.displayName || toolName}`,
         tool: tool.name,
-        detail: toolInput && typeof toolInput === 'object' ? previewInput(toolName, toolInput) : '',
+        detail: isObj ? previewInput(toolName, toolInput) : '',
         reason: opts.decisionReason || opts.description || '',
+        scope: '',
+        files: isObj && typeof (toolInput.file_path || toolInput.notebook_path) === 'string' ? [toolInput.file_path || toolInput.notebook_path] : [],
         choices,
       });
     });
-  }
-
-  function previewInput(name, input) {
-    if (typeof input.command === 'string') return input.command;
-    if (typeof input.file_path === 'string') {
-      const body = typeof input.content === 'string' ? input.content
-        : typeof input.new_string === 'string' ? input.new_string : '';
-      return body ? `${input.file_path}\n${body}` : input.file_path;
-    }
-    return JSON.stringify(input, null, 2);
   }
 
   function answer(id, choice) {
@@ -123,7 +166,7 @@ function create({ bin, env, cwd, resume, emit }) {
       const p = pending.get(id);
       pending.delete(id);
       if (p.toolId) declined.add(p.toolId);
-      p.resolve({ behavior: 'deny', message: 'The user sent a new message instead of answering.' });
+      p.resolve({ behavior: 'deny', message: DECLINED[why] || DECLINED.stopped });
       emit({ type: 'approval-resolved', id, choice: 'deny', why });
     }
   }
@@ -144,24 +187,31 @@ function create({ bin, env, cwd, resume, emit }) {
     }
     if (m.type === 'stream_event') {
       const ev = m.event;
-      if (ev.type === 'message_start') currentMsg = ev.message.id;
-      else if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') {
+      if (ev.type === 'message_start') {
+        currentMsg = ev.message.id;
+        openBlocks = [];
+      } else if (ev.type === 'content_block_start' && ev.content_block?.type === 'text') {
+        openBlocks.push(`${currentMsg}:${ev.index}`);
+      } else if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') {
         emit({ type: 'text-delta', turn, key: `${currentMsg}:${ev.index}`, text: ev.delta.text });
       }
       return;
     }
     if (m.type === 'assistant') {
       if (m.error && SIGNED_OUT.has(m.error)) {
+        signedOut = true;
         emit({ type: 'notice', kind: 'signed-out', text: 'Claude Code is not signed in.' });
       }
-      const content = m.message?.content || [];
-      content.forEach((block, i) => {
-        if (block.type === 'text') emit({ type: 'text', turn, key: `${m.message.id}:${i}`, text: block.text });
-        else if (block.type === 'tool_use') {
+      const id = m.message?.id;
+      for (const block of m.message?.content || []) {
+        if (block.type === 'text') {
+          const key = (id === currentMsg && openBlocks.shift()) || `${id}:whole${++looseSeq}`;
+          emit({ type: 'text', turn, key, text: block.text });
+        } else if (block.type === 'tool_use') {
           const t = describeTool(block.name, block.input);
           emit({ type: 'tool', turn, id: block.id, name: t.name, detail: t.detail, status: 'running' });
         }
-      });
+      }
       return;
     }
     if (m.type === 'user') {
@@ -184,10 +234,12 @@ function create({ bin, env, cwd, resume, emit }) {
         interrupted: m.subtype === 'error_during_execution' && errors.length === 0,
         error: m.is_error ? (errors[0] || (typeof m.result === 'string' ? m.result : '')) : '',
       });
-      emit({ type: 'status', state: 'ready' });
+      // Signed out, the chat stays stopped with its notice until a restart.
+      emit({ type: 'status', state: signedOut ? 'stopped' : 'ready' });
       return;
     }
     if (m.type === 'auth_status' && m.error) {
+      signedOut = true;
       emit({ type: 'notice', kind: 'signed-out', text: m.error });
     }
   }
@@ -198,20 +250,23 @@ function create({ bin, env, cwd, resume, emit }) {
     hint: c.argumentHint || '',
   }));
 
-  // resume is an id, or { since, fallback }: the folder's newest session if
-  // it changed after `since` (the terminal worked on it), else `fallback`.
+  // resume is an id, or { since, fallback }: this folder's newest session
+  // (not a sibling worktree's) if it changed after `since` (the terminal
+  // worked on it), else `fallback`.
   async function resumeId(r) {
     if (!r || typeof r === 'string') return r || null;
     const { listSessions } = await import('@anthropic-ai/claude-agent-sdk');
-    const list = await listSessions({ dir: cwd, limit: 5 }).catch(() => []);
+    const list = await listSessions({ dir: cwd, limit: 5, includeWorktrees: false }).catch(() => []);
     const newest = list.sort((a, b) => b.lastModified - a.lastModified)[0];
     if (newest && newest.lastModified >= r.since) return newest.sessionId;
     return r.fallback || null;
   }
 
   async function start() {
-    const { query } = await import('@anthropic-ai/claude-agent-sdk');
     emit({ type: 'status', state: 'starting' });
+    const { query } = await import('@anthropic-ai/claude-agent-sdk');
+    const id = await resumeId(resume);
+    if (closed) return;
     const options = {
       cwd,
       env,
@@ -220,10 +275,21 @@ function create({ bin, env, cwd, resume, emit }) {
       systemPrompt: { type: 'preset', preset: 'claude_code' },
       includePartialMessages: true,
       canUseTool,
-      stderr: () => {},
+      // Spawned here so stop() can wait for the process to be gone before
+      // the terminal takes the session over.
+      spawnClaudeCodeProcess: ({ command, args, cwd: dir, env: vars, signal }) => {
+        child = spawn(command, args, { cwd: dir, env: vars, signal, stdio: ['pipe', 'pipe', 'ignore'] });
+        child.on('error', () => {});
+        return child;
+      },
     };
-    const id = await resumeId(resume);
-    if (id) options.resume = id;
+    if (id) {
+      // kept before the SDK reports it, so Restart and the terminal resume
+      // this session even if the resume fails
+      options.resume = id;
+      sessionId = id;
+      emit({ type: 'session', id });
+    }
     q = query({ prompt: input(), options });
     (async () => {
       try {
@@ -243,17 +309,18 @@ function create({ bin, env, cwd, resume, emit }) {
       if (closed) return;
       throw err;
     }
-    emit({ type: 'status', state: 'ready' });
+    if (!signedOut) emit({ type: 'status', state: 'ready' });
   }
 
   function send(text) {
+    if (closed || !q) return false;
     declineAll('superseded');
     turn += 1;
     busy = true;
     emit({ type: 'turn-start', turn });
     emit({ type: 'status', state: 'busy' });
     push({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, session_id: sessionId || '' });
-    return turn;
+    return true;
   }
 
   async function interrupt(why = 'interrupted') {
@@ -262,12 +329,23 @@ function create({ bin, env, cwd, resume, emit }) {
     await q.interrupt().catch(() => {});
   }
 
+  // Resolves once the claude process has exited (killed if it lingers).
   function stop() {
-    if (closed) return;
-    closed = true;
-    declineAll('stopped');
-    if (wake) wake();
-    try { q?.close(); } catch { /* already gone */ }
+    if (!closed) {
+      closed = true;
+      declineAll('stopped');
+      if (wake) wake();
+      try { q?.close(); } catch { /* already gone */ }
+    }
+    const c = child;
+    if (!c || c.exitCode !== null || c.signalCode !== null) return Promise.resolve();
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => { try { c.kill('SIGKILL'); } catch { /* gone */ } }, 3000);
+      c.once('exit', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
   }
 
   return { start, send, answer, interrupt, stop, sessionId: () => sessionId, isBusy: () => busy };

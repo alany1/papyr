@@ -790,7 +790,7 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
 /* ---- Assistant chat ----
    The assistant pane shows one session as a chat (default) or the agent's
    own terminal; the pane's view-chat / view-term class picks which parts
-   show. Drawn after the approved preview of this pane. */
+   show. */
 #term-pane.view-chat .term-only, #term-pane.view-term .chat-only { display: none !important; }
 #view-switch {
   display: inline-flex;
@@ -832,9 +832,12 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
 #term-bar-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 #chat { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 14px; line-height: 1.45; color: var(--ink); }
+/* In a short pane (110 px leaves 64 px below the header) the log keeps a
+   strip and the notice and composer scroll within what is left, so Send,
+   Stop, quotes and requests all stay reachable. */
 #chat-log {
-  flex: 1;
-  min-height: 0;
+  flex: 1 1 0;
+  min-height: 32px;
   overflow-y: auto;
   padding: 6px 22px 14px;
   display: flex;
@@ -947,6 +950,7 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
   max-height: 132px;
   overflow: auto;
 }
+.approval-scope { margin: -3px 0 9px; color: var(--warn-fg); font-size: 13px; font-weight: 600; }
 .approval-choices { display: flex; flex-wrap: wrap; gap: 6px; }
 .approval-choices .text-btn.accent { background: var(--sel); }
 .approval-outcome { color: var(--mid); font-size: 13px; }
@@ -956,7 +960,9 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
 .msg-foot.error { color: var(--danger); }
 
 #chat-notice {
-  flex: none;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -972,8 +978,9 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
 #chat-notice .text-btn { color: var(--warn-fg); }
 #chat-notice .text-btn:hover { background: color-mix(in srgb, var(--warn-fg) 14%, transparent); }
 
-#chat-compose { flex: none; position: relative; padding: 8px 14px 12px 16px; border-top: 1px solid var(--line); }
-#chat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 7px; }
+#chat-compose { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; position: relative; padding: 8px 14px 12px 16px; border-top: 1px solid var(--line); }
+#chat-compose-body { min-height: 0; overflow-y: auto; }
+#chat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 7px; max-height: 96px; overflow-y: auto; }
 #chat-chips[hidden] { display: none; }
 .chip {
   display: inline-flex;
@@ -989,6 +996,9 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
 .chip > .ic { width: 15px; height: 15px; color: var(--accent); }
 .chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-family: var(--font-serif); font-style: italic; }
 .chip-source { flex: none; color: var(--accent); font-weight: 600; font-size: 12px; }
+.page-link { border: none; background: none; padding: 0 2px; font: inherit; color: var(--accent); cursor: pointer; border-radius: 4px; }
+.page-link:hover { text-decoration: underline; }
+.msg-quote .page-link { padding: 0; text-align: left; font: 600 12px/18px var(--font-ui); }
 .chip-remove { width: 24px; height: 24px; border: none; background: none; color: var(--mid); border-radius: 5px; display: inline-grid; place-items: center; flex: none; cursor: pointer; }
 .chip-remove:hover { background: var(--sel); color: var(--accent); }
 .chip-remove .ic { width: 14px; height: 14px; }
@@ -1048,12 +1058,22 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
 .slash-desc { color: var(--mid); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .slash-term { margin-left: auto; color: var(--faint); flex: none; }
 
-/* narrow panes: the folder name goes first, then the view switch's words
-   (its icons stay), then the chat's wide margins */
+/* The folder name gives way before the status, and below 460 px it goes
+   with the view switch's words (their icons stay): clipped further it
+   shrinks to a letter or two that name no folder. Then the chat's wide
+   margins go. */
+#term-route { flex: 0 1000 auto; }
+/* The assistant's name is the last word to clip. */
+#assistant-switch { flex-shrink: 0.2; }
+/* A stopped session adds Restart, which would leave every word a stub in
+   a mid-width pane: the folder goes and Restart keeps its icon (its name
+   stays in the aria-label and title). */
 @container (max-width: 640px) {
-  #term-pane #term-route { display: none; }
+  #term-pane:has(#term-restart:not([hidden])) #term-route { display: none; }
+  #term-restart span { display: none; }
 }
 @container (max-width: 460px) {
+  #term-route { display: none; }
   .view-btn span { display: none; }
   .view-btn { padding: 2px 7px; }
 }

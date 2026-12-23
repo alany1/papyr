@@ -125,7 +125,8 @@ const TermPane = (() => {
   }
 
   // Kill any running session and start a fresh one (after a library change,
-  // an assistant switch, or the Restart button).
+  // an assistant switch, or the terminal's Restart). Either view starts a
+  // new conversation, so the chat's log, quotes and draft go too.
   async function restart() {
     restartArmed = false;
     running = false;
@@ -133,6 +134,7 @@ const TermPane = (() => {
       await ChatPane.start();
       return;
     }
+    ChatPane.reset();
     await window.papyr.term.kill?.();
     term.reset();
     await start();
@@ -250,6 +252,7 @@ const TermPane = (() => {
       hooks: {
         onStatus: chatStatus,
         openTerminal: (command) => setView('terminal', { command }).catch(console.error),
+        openPage: (cfg && cfg.openPage) || null,
       },
     });
 
@@ -310,10 +313,11 @@ const TermPane = (() => {
 
   // A quote from the paper or note: a chip above the chat's composer, or
   // typed into the terminal's input line. False when there is nowhere to put
-  // it (the terminal session ended).
-  function quote(text, source, snippet) {
+  // it (the terminal session ended). where: { paper, page } for a quote from
+  // a page of a paper, so the chat can link back to it.
+  function quote(text, source, snippet, where) {
     if (view === 'chat') {
-      ChatPane.addQuote(text, source);
+      ChatPane.addQuote(text, source, where);
       return true;
     }
     return insert(snippet);

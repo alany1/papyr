@@ -9,7 +9,8 @@ const readline = require('readline');
 
 const CLIENT = { name: 'papyr', title: 'Papyr', version: '0.1.0' };
 
-// The agent's own approval choices, as its terminal offers them.
+// The agent's own approval choices, as its terminal offers them. A request
+// that lists availableDecisions offers only those.
 const CHOICES = [
   { id: 'accept', label: 'Accept', kind: 'allow' },
   { id: 'acceptForSession', label: 'Accept for this session', kind: 'allow' },
@@ -34,32 +35,81 @@ function stepOf(item) {
   }
 }
 
+// What an edit approval would change, as the agent sent it: each file with
+// its diff, or the content added or deleted.
+function changesText(changes) {
+  return changes.map(({ path, kind, body }) => {
+    const verb = { add: 'Create', delete: 'Delete', update: 'Change' }[kind] || 'Change';
+    return body ? `${verb} ${path}\n${body.replace(/\n$/, '')}` : `${verb} ${path}`;
+  }).join('\n\n');
+}
+
 const TERMINAL_STATUS = { completed: 'done', failed: 'failed', declined: 'denied', interrupted: 'failed' };
+
+// Every decision Papyr can send; a request offers the first three unless it
+// lists its own availableDecisions.
+const ALL_CHOICES = [...CHOICES, { id: 'cancel', label: 'Decline and stop', kind: 'deny' }];
+function offeredChoices(params) {
+  const list = Array.isArray(params.availableDecisions) ? params.availableDecisions.filter((d) => typeof d === 'string') : null;
+  if (!list || !list.length) return CHOICES;
+  const offered = ALL_CHOICES.filter((c) => list.includes(c.id));
+  return offered.length ? offered : CHOICES;
+}
 
 function create({ bin, env, cwd, resume, emit }) {
   let proc = null;
-  let closed = false;
+  let closed = false; // stop() was called
+  let dead = false; // the process is gone, or never started
+  let exited = Promise.resolve();
   let nextId = 1;
   const calls = new Map(); // request id -> { resolve, reject }
-  const pending = new Map(); // approval id -> { rpcId, method, params }
+  const pending = new Map(); // approval id -> { rpcId, method, params, choices }
   let threadId = null;
+  let wanted = null; // the thread asked for, kept while it cannot be resumed
   let turnId = null;
   let turn = 0;
   let busy = false;
+  let stopWanted = false; // Esc pressed before the turn's id arrived
   let approvalSeq = 0;
-  const steps = new Map(); // item id -> step shown
+  const items = new Map(); // item id -> the item as last reported
 
   function write(msg) {
-    if (!proc || closed) return;
+    if (!proc || dead) return false;
     proc.stdin.write(`${JSON.stringify(msg)}\n`);
+    return true;
   }
 
   function request(method, params) {
     const id = nextId++;
     return new Promise((resolve, reject) => {
+      if (dead) {
+        reject(new Error('Codex stopped'));
+        return;
+      }
       calls.set(id, { resolve, reject });
       write({ id, method, params });
     });
+  }
+
+  // Every way the process ends (a failed spawn, a broken pipe, an exit)
+  // comes through here once: waiting calls fail, open requests are retired,
+  // nothing more is written, and Stopped is the last status sent.
+  function fail(err) {
+    if (dead) return;
+    dead = true;
+    for (const call of calls.values()) call.reject(err || new Error('Codex stopped'));
+    calls.clear();
+    for (const id of [...pending.keys()]) {
+      pending.delete(id);
+      emit({ type: 'approval-resolved', id, choice: 'decline', why: 'stopped' });
+    }
+    if (closed) return;
+    if (busy) {
+      busy = false;
+      emit({ type: 'turn-end', turn, ok: false, interrupted: false, error: 'Codex stopped.' });
+    }
+    if (err) emit({ type: 'notice', kind: 'error', text: err.message });
+    emit({ type: 'status', state: 'stopped' });
   }
 
   function onLine(line) {
@@ -81,40 +131,75 @@ function create({ bin, env, cwd, resume, emit }) {
     if (msg.method) onNotification(msg.method, msg.params || {});
   }
 
-  function onServerRequest({ id: rpcId, method, params }) {
+  function onServerRequest({ id: rpcId, method, params = {} }) {
     const ask = approvalFor(method, params);
     if (!ask) {
       write({ id: rpcId, error: { code: -32601, message: `Papyr does not answer ${method}` } });
       return;
     }
     const id = `x${++approvalSeq}`;
-    pending.set(id, { rpcId, method, params });
-    emit({ type: 'approval', id, turn, toolId: params.itemId || params.callId || null, ...ask });
+    const choices = offeredChoices(params);
+    pending.set(id, { rpcId, method, params, choices });
+    emit({ type: 'approval', id, turn, toolId: params.itemId || params.callId || null, ...ask, choices });
   }
 
+  // The request as the agent sent it: the command, host or files, and any
+  // wider access the approval would also grant.
   function approvalFor(method, p) {
+    const reason = p.reason || '';
     if (method === 'item/commandExecution/requestApproval') {
-      return { title: 'Codex wants to run a command', tool: 'Shell', detail: p.command || '', reason: p.reason || '', choices: CHOICES };
+      const item = items.get(p.itemId) || {};
+      const net = p.networkApprovalContext;
+      const command = p.command || item.command || '';
+      const lines = [];
+      if (net) lines.push(`Network access to ${net.host} (${net.protocol})`);
+      if (command) lines.push(command);
+      if (p.cwd) lines.push(`in ${p.cwd}`);
+      const title = net ? 'Codex asks for network access'
+        : p.kind === 'writeStdin' ? 'Codex wants to type into a running command' : 'Codex wants to run a command';
+      return { title, tool: 'Shell', detail: lines.join('\n') || 'Codex did not say which command.', reason, scope: '', files: [] };
     }
     if (method === 'item/fileChange/requestApproval') {
-      const item = steps.get(p.itemId);
-      return { title: 'Codex wants to edit files', tool: 'Edit', detail: item?.detail || p.grantRoot || '', reason: p.reason || '', choices: CHOICES };
+      const item = items.get(p.itemId) || {};
+      const changes = (item.changes || []).map((c) => ({ path: c.path, kind: c.kind && c.kind.type, body: c.diff }));
+      return {
+        title: 'Codex wants to edit files',
+        tool: 'Edit',
+        detail: changesText(changes) || 'Codex did not say which files.',
+        reason,
+        scope: p.grantRoot ? `Also allows writing anywhere in ${p.grantRoot} for this session` : '',
+        files: changes.map((c) => c.path),
+      };
     }
     if (method === 'item/permissions/requestApproval') {
-      return { title: 'Codex asks for more access', tool: 'Permissions', detail: JSON.stringify(p.permissions, null, 2), reason: p.reason || '', choices: CHOICES };
+      return { title: 'Codex asks for more access', tool: 'Permissions', detail: JSON.stringify(p.permissions, null, 2), reason, scope: '', files: [] };
     }
     if (method === 'execCommandApproval') {
-      return { title: 'Codex wants to run a command', tool: 'Shell', detail: (p.command || []).join(' '), reason: p.reason || '', choices: CHOICES };
+      const lines = [(p.command || []).join(' ')];
+      if (p.cwd) lines.push(`in ${p.cwd}`);
+      return { title: 'Codex wants to run a command', tool: 'Shell', detail: lines.filter(Boolean).join('\n'), reason, scope: '', files: [] };
     }
     if (method === 'applyPatchApproval') {
-      return { title: 'Codex wants to edit files', tool: 'Edit', detail: Object.keys(p.fileChanges || {}).join(', '), reason: p.reason || '', choices: CHOICES };
+      const changes = Object.entries(p.fileChanges || {}).map(([path, c]) => ({
+        path: c.move_path ? `${path} → ${c.move_path}` : path,
+        kind: c.type,
+        body: c.type === 'update' ? c.unified_diff : c.content,
+      }));
+      return {
+        title: 'Codex wants to edit files',
+        tool: 'Edit',
+        detail: changesText(changes) || 'Codex did not say which files.',
+        reason,
+        scope: p.grantRoot ? `Also allows writing anywhere in ${p.grantRoot} for this session` : '',
+        files: Object.keys(p.fileChanges || {}),
+      };
     }
     return null;
   }
 
   function responseFor(method, params, choice) {
     if (method === 'item/permissions/requestApproval') {
-      if (choice === 'decline') return { permissions: {}, scope: 'turn' };
+      if (choice === 'decline' || choice === 'cancel') return { permissions: {}, scope: 'turn' };
       const granted = {};
       if (params.permissions?.network) granted.network = params.permissions.network;
       if (params.permissions?.fileSystem) granted.fileSystem = params.permissions.fileSystem;
@@ -122,7 +207,7 @@ function create({ bin, env, cwd, resume, emit }) {
     }
     if (method === 'execCommandApproval' || method === 'applyPatchApproval') {
       const decision = choice === 'accept' ? 'approved' : choice === 'acceptForSession' ? 'approved_for_session'
-        : { denied: { rejection: 'The user declined this in Papyr.' } };
+        : choice === 'cancel' ? 'abort' : { denied: { rejection: 'The user declined this in Papyr.' } };
       return { decision };
     }
     return { decision: choice };
@@ -130,7 +215,7 @@ function create({ bin, env, cwd, resume, emit }) {
 
   function answer(id, choice) {
     const p = pending.get(id);
-    if (!p || !CHOICES.some((c) => c.id === choice)) return false;
+    if (!p || !p.choices.some((c) => c.id === choice)) return false;
     pending.delete(id);
     write({ id: p.rpcId, result: responseFor(p.method, p.params, choice) });
     emit({ type: 'approval-resolved', id, choice });
@@ -141,9 +226,15 @@ function create({ bin, env, cwd, resume, emit }) {
     for (const id of [...pending.keys()]) {
       const p = pending.get(id);
       pending.delete(id);
-      write({ id: p.rpcId, result: responseFor(p.method, p.params, 'decline') });
-      emit({ type: 'approval-resolved', id, choice: 'decline', why });
+      const no = p.choices.some((c) => c.id === 'decline') ? 'decline' : 'cancel';
+      write({ id: p.rpcId, result: responseFor(p.method, p.params, no) });
+      emit({ type: 'approval-resolved', id, choice: no, why });
     }
+  }
+
+  function sendInterrupt() {
+    stopWanted = false;
+    return request('turn/interrupt', { threadId, turnId }).catch(() => {});
   }
 
   function onNotification(method, p) {
@@ -151,20 +242,21 @@ function create({ bin, env, cwd, resume, emit }) {
     switch (method) {
       case 'turn/started':
         turnId = p.turn?.id || turnId;
+        if (stopWanted && turnId) sendInterrupt();
         return;
       case 'item/agentMessage/delta':
         emit({ type: 'text-delta', turn, key: p.itemId, text: p.delta || '' });
         return;
       case 'item/started': {
-        const s = stepOf(p.item || {});
-        if (s) {
-          steps.set(p.item.id, s);
-          emit({ type: 'tool', turn, id: p.item.id, name: s.name, detail: s.detail, status: 'running' });
-        }
+        const item = p.item || {};
+        items.set(item.id, item);
+        const s = stepOf(item);
+        if (s) emit({ type: 'tool', turn, id: item.id, name: s.name, detail: s.detail, status: 'running' });
         return;
       }
       case 'item/completed': {
         const item = p.item || {};
+        items.set(item.id, item);
         if (item.type === 'agentMessage') {
           emit({ type: 'text', turn, key: item.id, text: item.text || '' });
           return;
@@ -186,7 +278,9 @@ function create({ bin, env, cwd, resume, emit }) {
         }
         return;
       case 'turn/completed': {
+        if (!busy) return;
         busy = false;
+        stopWanted = false;
         const t = p.turn || {};
         emit({
           type: 'turn-end',
@@ -236,17 +330,18 @@ function create({ bin, env, cwd, resume, emit }) {
 
   async function start() {
     emit({ type: 'status', state: 'starting' });
-    proc = spawn(bin, ['app-server'], { cwd, env, stdio: ['pipe', 'pipe', 'ignore'] });
-    proc.on('error', (err) => {
-      if (closed) return;
-      emit({ type: 'notice', kind: 'error', text: err.message });
-      emit({ type: 'status', state: 'stopped' });
+    exited = new Promise((resolve) => {
+      proc = spawn(bin, ['app-server'], { cwd, env, stdio: ['pipe', 'pipe', 'ignore'] });
+      proc.on('error', (err) => {
+        resolve();
+        fail(err);
+      });
+      proc.on('exit', () => {
+        resolve();
+        fail(closed ? null : new Error('Codex exited.'));
+      });
     });
-    proc.on('exit', () => {
-      for (const call of calls.values()) call.reject(new Error('Codex stopped'));
-      calls.clear();
-      if (!closed) emit({ type: 'status', state: 'stopped' });
-    });
+    proc.stdin.on('error', (err) => fail(err));
     readline.createInterface({ input: proc.stdout }).on('line', onLine);
 
     await request('initialize', { clientInfo: CLIENT, capabilities: { experimentalApi: false, requestAttestation: false } });
@@ -258,9 +353,21 @@ function create({ bin, env, cwd, resume, emit }) {
       return;
     }
     const id = await resumeId(resume);
-    let res = null;
-    if (id) res = await request('thread/resume', { threadId: id, cwd, excludeTurns: true }).catch(() => null);
-    if (!res) res = await request('thread/start', { cwd });
+    if (closed) return;
+    let res;
+    if (id) {
+      // kept before it is tried, so Restart and the terminal can try it again
+      wanted = id;
+      emit({ type: 'session', id });
+      try {
+        res = await request('thread/resume', { threadId: id, cwd, excludeTurns: true });
+      } catch (err) {
+        if (closed) return;
+        throw new Error(`it could not continue the conversation (${err.message})`);
+      }
+    } else {
+      res = await request('thread/start', { cwd });
+    }
     threadId = res.thread.id;
     emit({ type: 'session', id: threadId });
     emit({ type: 'info', model: res.model, permissionMode: res.approvalPolicy, version: null });
@@ -277,44 +384,60 @@ function create({ bin, env, cwd, resume, emit }) {
     return items;
   }
 
+  // /compact runs as a turn of its own: the agent streams it and ends it with
+  // turn/completed like any reply.
   function send(text, opts = {}) {
+    if (dead || !threadId) return false;
     declineAll('superseded');
-    if (text.trim() === '/compact') {
-      request('thread/compact/start', { threadId }).catch((err) => emit({ type: 'notice', kind: 'error', text: err.message }));
-      return turn;
-    }
     turn += 1;
     busy = true;
+    turnId = null;
+    stopWanted = false;
     emit({ type: 'turn-start', turn });
     emit({ type: 'status', state: 'busy' });
-    request('turn/start', { threadId, input: inputFor(text, opts.skillPath) })
-      .then((r) => { if (r?.turn?.id) turnId = r.turn.id; })
+    const started = text.trim() === '/compact'
+      ? request('thread/compact/start', { threadId })
+      : request('turn/start', { threadId, input: inputFor(text, opts.skillPath) });
+    started
+      .then((r) => {
+        if (r?.turn?.id && !turnId) turnId = r.turn.id;
+        if (stopWanted && turnId) sendInterrupt();
+      })
       .catch((err) => {
+        if (dead || !busy) return;
         busy = false;
         emit({ type: 'turn-end', turn, ok: false, error: err.message });
         emit({ type: 'status', state: 'ready' });
       });
-    return turn;
+    return true;
   }
 
   async function interrupt(why = 'interrupted') {
-    if (!busy || !threadId || !turnId) return;
+    if (!busy || dead) return;
     declineAll(why);
-    await request('turn/interrupt', { threadId, turnId }).catch(() => {});
+    if (!turnId) {
+      stopWanted = true;
+      return;
+    }
+    await sendInterrupt();
   }
 
+  // Resolves once the process has exited: stdin closes first, and a process
+  // still running after the grace period is killed.
   function stop() {
-    if (closed) return;
+    if (closed) return exited;
     declineAll('stopped');
     closed = true;
-    if (proc) {
+    if (proc && !dead) {
       try { proc.stdin.end(); } catch { /* already closed */ }
       const p = proc;
-      setTimeout(() => { if (p.exitCode === null) p.kill(); }, 1500);
+      const timer = setTimeout(() => { if (p.exitCode === null && p.signalCode === null) p.kill(); }, 1500);
+      exited.then(() => clearTimeout(timer));
     }
+    return exited;
   }
 
-  return { start, send, answer, interrupt, stop, sessionId: () => threadId, isBusy: () => busy };
+  return { start, send, answer, interrupt, stop, sessionId: () => threadId || wanted, isBusy: () => busy };
 }
 
 module.exports = { create, CHOICES };

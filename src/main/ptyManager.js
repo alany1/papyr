@@ -25,6 +25,7 @@ function create() {
   let proc = null;
   let onData = null;
   let onExit = null;
+  let gone = Promise.resolve();
 
   function setHandlers(handlers) {
     onData = handlers.onData;
@@ -72,15 +73,22 @@ function create() {
   }
 
   // Silent kill: detaches first so onExit is not reported to the renderer.
+  // Resolves once the process has exited (or after a few seconds), also
+  // when an earlier kill's process is still on its way out.
   function kill() {
-    if (!proc) return;
+    if (!proc) return gone;
     const p = proc;
     proc = null;
+    gone = new Promise((resolve) => {
+      p.onExit(() => resolve());
+      setTimeout(resolve, 3000);
+    });
     try {
       p.kill();
     } catch {
       // already dead
     }
+    return gone;
   }
 
   return { setHandlers, start, write, resize, kill, isRunning };

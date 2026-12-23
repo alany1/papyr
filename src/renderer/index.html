@@ -131,13 +131,15 @@
             </div>
             <div id="chat-compose">
               <div id="slash-menu" role="listbox" aria-label="Commands" hidden></div>
-              <div id="chat-chips"></div>
-              <div id="chat-box">
-                <textarea id="chat-input" rows="1" placeholder="Ask about this paper" aria-label="Message to the assistant" spellcheck="true"></textarea>
-                <button id="chat-send" class="send-btn" title="Send (↩)" aria-label="Send"><i data-icon="send"></i></button>
-                <button id="chat-stop" class="send-btn stop" title="Stop the reply (esc)" aria-label="Stop the reply" hidden><i data-icon="stop"></i></button>
+              <div id="chat-compose-body">
+                <div id="chat-chips"></div>
+                <div id="chat-box">
+                  <textarea id="chat-input" rows="1" placeholder="Ask about this paper" aria-label="Message to the assistant" spellcheck="true"></textarea>
+                  <button id="chat-send" class="send-btn" title="Send (↩)" aria-label="Send"><i data-icon="send"></i></button>
+                  <button id="chat-stop" class="send-btn stop" title="Stop the reply (esc)" aria-label="Stop the reply" hidden><i data-icon="stop"></i></button>
+                </div>
+                <div id="chat-hint"><span>↩ send · ⇧↩ new line · / commands</span><span>esc stops a reply</span></div>
               </div>
-              <div id="chat-hint"><span>↩ send · ⇧↩ new line · / commands</span><span>esc stops a reply</span></div>
             </div>
           </div>
           <div id="term-bar" class="term-only"><span id="term-bar-text">Same conversation, in the agent's own terminal program.</span><button id="term-back" class="text-btn accent">Back to chat</button></div>

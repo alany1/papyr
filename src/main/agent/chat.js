@@ -15,8 +15,12 @@
 //   turn-end        { turn, ok, interrupted, error }
 //   notice          { kind: 'missing' | 'signed-out' | 'error', text }
 //
-// Only one driver runs per window; the terminal view stops it before it
-// resumes the same session in the pty (see ipc.js).
+// Approval ids carry the driver's generation, so an answer meant for a
+// stopped driver's request can never answer a later driver's request that
+// happens to share its id.
+//
+// Only one driver runs per window; the terminal view waits for it to exit
+// before it resumes the same session in the pty (see ipc.js).
 const locate = require('./locate');
 const claude = require('./claude');
 const codex = require('./codex');
@@ -28,14 +32,17 @@ function create(send) {
   let driver = null;
   let generation = 0;
   let lastSession = null;
+  let exiting = Promise.resolve();
   // A message sent while a reply runs stops that reply (declining any request
-  // it is waiting on) and goes out once the agent has ended the turn.
+  // it is waiting on) and goes out once the agent has ended the turn. Only
+  // one waits; another is refused until it has gone out.
   let queued = null;
 
   function emitFor(gen) {
     return (event) => {
       if (gen !== generation) return; // a stopped driver's late events
       if (event.type === 'session') lastSession = event.id;
+      if (event.type === 'approval' || event.type === 'approval-resolved') event = { ...event, id: `${gen}:${event.id}` };
       send(event);
       if (event.type === 'turn-end' && queued) {
         const next = queued;
@@ -52,20 +59,20 @@ function create(send) {
   // resume: an id, { since, fallback } (see the drivers' resumeId), or null
   // for a fresh conversation.
   async function start({ assistant, cwd, resume = null }) {
-    stop();
+    const previous = stop();
     const gen = ++generation;
+    lastSession = null;
     const emit = emitFor(gen);
     const impl = DRIVERS[assistant];
     if (!impl) throw new Error('Unknown assistant');
     emit({ type: 'status', state: 'starting' });
-    const { bin, env } = await locate.locate(assistant);
+    const [{ bin, env }] = await Promise.all([locate.locate(assistant), previous]);
     if (gen !== generation) return { ok: false, superseded: true };
     if (!bin) {
       emit({ type: 'notice', kind: 'missing', text: `Papyr could not find the ${assistant} program on your PATH.` });
       emit({ type: 'status', state: 'stopped' });
       return { ok: false, missing: true };
     }
-    lastSession = null;
     driver = impl.create({ bin, env, cwd, resume, emit });
     try {
       await driver.start();
@@ -79,13 +86,17 @@ function create(send) {
     return { ok: true };
   }
 
+  // The driver declines its open requests before the generation moves on, so
+  // the renderer hears each one resolved. Resolves once the process is gone.
   function stop() {
-    generation++;
     queued = null;
     if (driver) {
-      driver.stop();
+      const d = driver;
       driver = null;
+      exiting = Promise.resolve(d.stop()).catch(() => {});
     }
+    generation++;
+    return exiting;
   }
 
   return {
@@ -94,14 +105,18 @@ function create(send) {
     send(text, opts) {
       if (!driver) return false;
       if (driver.isBusy()) {
+        if (queued) return false;
         queued = { text, opts };
         driver.interrupt('superseded');
-      } else {
-        driver.send(text, opts);
+        return true;
       }
-      return true;
+      return driver.send(text, opts) !== false;
     },
-    answer: (id, choice) => (driver ? driver.answer(id, choice) : false),
+    answer(id, choice) {
+      const [gen, own] = String(id).split(/:(.*)/s);
+      if (!driver || Number(gen) !== generation) return false;
+      return driver.answer(own, choice);
+    },
     interrupt: () => (driver ? driver.interrupt() : null),
     isRunning: () => driver !== null,
     sessionId: () => (driver && driver.sessionId()) || lastSession,

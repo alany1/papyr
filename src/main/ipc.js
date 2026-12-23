@@ -310,20 +310,30 @@ function register(h) {
 
   // ---- assistant process ----
   // One conversation, two views: the terminal and the chat never run at once.
-  // Starting the terminal stops the chat and resumes its session there (an
-  // id the chat reported), and starting the chat stops the terminal.
+  // Starting either stops the other at once, then waits for its process to
+  // exit before the new one starts, one start at a time per window. The
+  // terminal resumes the chat's session (an id the chat reported).
+  const exclusive = (s, fn) => {
+    const run = (s.assistantOp || Promise.resolve()).catch(() => {}).then(fn);
+    s.assistantOp = run;
+    return run;
+  };
+
   ipcMain.handle('pty:start', (e, size) => {
     const s = S(e);
     const resume = size && size.handoff ? s.chat.sessionId() : null;
-    s.chat.stop();
-    s.terminalSince = Date.now();
-    s.terminalResumed = resume;
-    return s.pty.start({
-      cols: size && size.cols,
-      rows: size && size.rows,
-      cwd: s.folder,
-      command: commandOf(s),
-      resume,
+    const stopping = s.chat.stop();
+    return exclusive(s, async () => {
+      await stopping;
+      s.terminalSince = Date.now();
+      s.terminalResumed = resume;
+      return s.pty.start({
+        cols: size && size.cols,
+        rows: size && size.rows,
+        cwd: s.folder,
+        command: commandOf(s),
+        resume,
+      });
     });
   });
 
@@ -333,12 +343,16 @@ function register(h) {
   // the chat starts fresh, or ('last') picks up the session it just had.
   ipcMain.handle('chat:start', (e, opts) => {
     const s = S(e);
-    s.pty.kill();
     const want = opts && opts.resume;
     const resume = want === 'latest'
       ? { since: s.terminalSince || Date.now(), fallback: s.terminalResumed || null }
       : want === 'last' ? s.chat.sessionId() : null;
-    return s.chat.start({ assistant: commandOf(s), cwd: s.folder, resume });
+    const killing = s.pty.kill();
+    const stopping = s.chat.stop();
+    return exclusive(s, async () => {
+      await Promise.all([killing, stopping]);
+      return s.chat.start({ assistant: commandOf(s), cwd: s.folder, resume });
+    });
   });
 
   ipcMain.handle('chat:stop', (e) => {
@@ -359,8 +373,8 @@ function register(h) {
     return { ok: true };
   });
 
-  ipcMain.handle('pty:kill', (e) => {
-    S(e).pty.kill();
+  ipcMain.handle('pty:kill', async (e) => {
+    await S(e).pty.kill();
     return { ok: true };
   });
 

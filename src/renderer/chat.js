@@ -1,14 +1,14 @@
 // The assistant pane's chat view: the same agent the terminal view runs,
 // driven headless in the main process (src/main/agent) and drawn here as a
 // conversation. TermPane owns the header and the Chat | Terminal switch and
-// calls start/stop; everything inside #chat is drawn by this file.
+// calls start and reset; everything inside #chat is drawn by this file.
 const ChatPane = (() => {
   let assistant = 'claude';
   let settings = { toolActivity: 'one-line-per-reply', answerFont: 'sans' };
-  let hooks = { onStatus() {}, openTerminal() {} };
+  let hooks = { onStatus() {}, openTerminal() {}, openPage: null };
   let state = 'stopped';
   let commands = [];
-  let chips = []; // quotes waiting above the composer: { text, source }
+  let chips = []; // quotes waiting above the composer: { text, source, paper, page }
   let replies = new Map(); // turn -> reply view
   let lastTurn = 0;
   let menuIndex = 0;
@@ -17,8 +17,10 @@ const ChatPane = (() => {
 
   const NAMES = { claude: 'Claude', codex: 'Codex' };
 
-  // Commands that need the agent's own interface; picking one opens the
-  // terminal on this conversation with the command typed in.
+  // Commands that need the agent's own interface; picking or sending one
+  // without arguments opens the terminal on this conversation with the
+  // command typed in. With arguments, a command the agent also runs headless
+  // (such as /model with a name) goes to the chat.
   const TERMINAL_COMMANDS = {
     claude: [
       ['login', 'Sign in'],
@@ -29,12 +31,15 @@ const ChatPane = (() => {
       ['status', 'Account and session status'],
       ['resume', 'Pick an earlier conversation'],
       ['rewind', 'Go back to an earlier point'],
+      ['copy', 'Copy the last reply'],
+      ['diff', 'Show uncommitted changes'],
       ['mcp', 'Manage MCP servers'],
       ['theme', 'Terminal colors'],
     ],
     codex: [
       ['permissions', 'Review what Codex may do'],
       ['model', 'Choose the model'],
+      ['config', 'Show the configuration'],
       ['status', 'Account and session status'],
       ['resume', 'Pick an earlier conversation'],
       ['diff', 'Show the working tree diff'],
@@ -42,6 +47,7 @@ const ChatPane = (() => {
       ['theme', 'Terminal colors'],
     ],
   };
+  const terminalOnly = (name) => (TERMINAL_COMMANDS[assistant] || []).some(([n]) => n === name);
 
   const $ = (id) => document.getElementById(id);
   const logEl = () => $('chat-log');
@@ -101,15 +107,26 @@ const ChatPane = (() => {
 
   // ---- replies -----------------------------------------------------------
 
+  // A quote's page, as a link back to that page of the paper when there is
+  // one to open.
+  function pageLink(q, cls, text) {
+    if (!q.paper || !Number.isInteger(q.page) || !hooks.openPage) return el('span', cls, text);
+    const a = el('button', `${cls} page-link`, text);
+    a.title = `Open p.${q.page} of ${q.paper.base || 'the paper'}`;
+    a.addEventListener('click', () => hooks.openPage(q.paper, q.page));
+    return a;
+  }
+
   function userMessage(text, quotes) {
     const msg = el('div', 'msg user');
     for (const q of quotes) {
       const quote = el('blockquote', 'msg-quote');
-      quote.append(el('span', 'quote-text', `“${q.text}”`), el('span', 'quote-source', q.source));
+      quote.append(el('span', 'quote-text', `“${q.text}”`), pageLink(q, 'quote-source', q.source));
       msg.append(quote);
     }
     if (text) msg.append(el('div', 'msg-text', text));
     keepScrolled(() => logEl().append(msg));
+    return msg;
   }
 
   function reply(turn) {
@@ -174,7 +191,7 @@ const ChatPane = (() => {
     const text = el('span', 'step-text', t.detail ? `${t.name} ${t.detail}` : t.name || 'Tool');
     text.title = text.textContent;
     li.append(text);
-    const flag = { denied: 'declined', failed: 'failed', running: '' }[t.status];
+    const flag = { denied: 'declined', failed: 'failed', running: '', unfinished: 'unfinished' }[t.status];
     if (flag) li.append(el('span', 'step-flag', flag));
     return li;
   }
@@ -183,18 +200,23 @@ const ChatPane = (() => {
     const tools = [...r.tools.values()];
     const running = tools.filter((t) => t.status === 'running').pop();
     if (running && !r.done) return running.detail ? `${running.name} ${running.detail}` : `${running.name}…`;
+    // Only finished steps count as done; failed, declined and unfinished
+    // ones are named as such on the same line.
     const count = {};
-    let declined = 0;
+    const other = { failed: 0, denied: 0, running: 0, unfinished: 0 };
     for (const t of tools) {
-      if (t.status === 'denied') declined += 1;
-      else count[kindOf(t)] = (count[kindOf(t)] || 0) + 1;
+      if (t.status === 'done') count[kindOf(t)] = (count[kindOf(t)] || 0) + 1;
+      else if (t.status in other) other[t.status] += 1;
     }
     const parts = [];
+    const add = (words) => parts.push(parts.length ? words.charAt(0).toLowerCase() + words.slice(1) : words);
     for (const [kind, verb, one, many] of KIND_WORDS) {
       const n = count[kind];
-      if (n) parts.push(`${parts.length ? verb.toLowerCase() : verb} ${n} ${n === 1 ? one : many}`);
+      if (n) add(`${verb} ${n} ${n === 1 ? one : many}`);
     }
-    if (declined) parts.push(`${parts.length ? 'declined' : 'Declined'} ${declined}`);
+    if (other.failed) add(`Failed ${other.failed}`);
+    if (other.denied) add(`Declined ${other.denied}`);
+    if (other.running + other.unfinished) add(`Unfinished ${other.running + other.unfinished}`);
     if (r.started && r.ended) parts.push(`${Math.max(1, Math.round((r.ended - r.started) / 1000))} s`);
     return parts.join(' · ');
   }
@@ -225,6 +247,7 @@ const ChatPane = (() => {
     card.append(el('div', 'approval-title', ev.title));
     if (ev.reason) card.append(el('div', 'approval-reason', ev.reason));
     if (ev.detail) card.append(el('pre', 'approval-detail', ev.detail));
+    if (ev.scope) card.append(el('div', 'approval-scope', ev.scope));
     const row = el('div', 'approval-choices');
     for (const c of ev.choices) {
       const b = el('button', `text-btn ${c.kind === 'allow' && c === ev.choices[0] ? 'accent' : ''}`, c.label);
@@ -238,8 +261,14 @@ const ChatPane = (() => {
     card.append(row);
     card.choices = ev.choices;
     approvals.set(ev.id, card);
+    // Focus stays where it is: a key meant for the composer must never
+    // answer the request.
     keepScrolled(() => r.node.insertBefore(card, r.foot));
-    row.querySelector('button')?.focus({ preventScroll: true });
+  }
+
+  // Requests of a driver that is gone can no longer be answered.
+  function retireApprovals() {
+    for (const id of [...approvals.keys()]) onApprovalResolved({ id, choice: null, why: 'stopped' });
   }
 
   function onApprovalResolved(ev) {
@@ -300,6 +329,7 @@ const ChatPane = (() => {
         r.done = true;
         r.ended = Date.now();
         r.node.classList.remove('streaming');
+        for (const t of r.tools.values()) if (t.status === 'running') onToolEnd(r, t);
         if (r.tools.size) r.summary.textContent = summaryText(r);
         r.steps.classList.remove('running');
         if (ev.interrupted) {
@@ -334,8 +364,8 @@ const ChatPane = (() => {
     chips.forEach((c, i) => {
       const chip = el('div', 'chip');
       chip.title = `${c.text} (${c.source})`;
-      const page = /\bp\.\s*(\d+)\s*$/.exec(c.source);
-      chip.append(Icons.el('quote'), el('span', 'chip-text', `“${c.text}”`), el('span', 'chip-source', page ? `p.${page[1]}` : c.source));
+      chip.append(Icons.el('quote'), el('span', 'chip-text', `“${c.text}”`),
+        pageLink(c, 'chip-source', Number.isInteger(c.page) ? `p.${c.page}` : c.source));
       const x = el('button', 'chip-remove');
       x.append(Icons.el('close'));
       x.title = 'Remove this quote';
@@ -351,20 +381,46 @@ const ChatPane = (() => {
     wrap.hidden = chips.length === 0;
   }
 
-  function send() {
+  // Enter, the Send button and the slash menu all come here. The message is
+  // drawn before it goes, so it sits above its reply, and leaves the
+  // composer only once the agent took it; a refused one is taken off the log
+  // and stays in the composer with its quotes.
+  let sending = false;
+  async function send() {
     const text = input().value.trim();
     if (!text && chips.length === 0) return;
-    if (state === 'stopped' || state === 'starting') return;
-    const command = text.startsWith('/') ? commands.find((c) => c.name === text.slice(1).split(/\s/)[0]) : null;
-    const quoted = chips.map((c) => `"${c.text}" (${c.source})`).join('\n');
+    if (sending || state === 'stopped' || state === 'starting') return;
+    const slash = /^\/(\S+)(\s+\S[\s\S]*)?$/.exec(text);
+    const command = slash ? commands.find((c) => c.name === slash[1]) : null;
+    if (slash && terminalOnly(slash[1]) && (!slash[2] || !command)) {
+      input().value = '';
+      autosize();
+      closeMenu();
+      hooks.openTerminal(text);
+      return;
+    }
+    const quotes = chips.slice();
+    const quoted = quotes.map((c) => `"${c.text}" (${c.source})`).join('\n');
     const message = [quoted, text].filter(Boolean).join('\n\n');
-    userMessage(text, chips);
-    chips = [];
-    renderChips();
-    input().value = '';
-    autosize();
     closeMenu();
-    window.papyr.chat.send(message, command && command.skillPath ? { skillPath: command.skillPath } : {});
+    const bubble = userMessage(text, quotes);
+    sending = true;
+    let res = null;
+    try {
+      res = await window.papyr.chat.send(message, command && command.skillPath ? { skillPath: command.skillPath } : {});
+    } finally {
+      sending = false;
+    }
+    if (!res || !res.ok) {
+      bubble.remove();
+      return;
+    }
+    chips = chips.filter((c) => !quotes.includes(c));
+    renderChips();
+    if (input().value.trim() === text) {
+      input().value = '';
+      autosize();
+    }
   }
 
   // ---- slash menu --------------------------------------------------------
@@ -372,10 +428,11 @@ const ChatPane = (() => {
   function menuEntries(query) {
     const q = query.toLowerCase();
     const match = (name) => name.toLowerCase().startsWith(q);
+    // A command both lists hold shows twice: in the chat with its arguments,
+    // and in the terminal on its own.
     const here = commands.filter((c) => match(c.name)).map((c) => ({ ...c, where: 'chat' }));
-    const names = new Set(here.map((c) => c.name));
     const there = (TERMINAL_COMMANDS[assistant] || [])
-      .filter(([name]) => match(name) && !names.has(name))
+      .filter(([name]) => match(name))
       .map(([name, description]) => ({ name, description, where: 'terminal' }));
     return [...here, ...there];
   }
@@ -424,9 +481,8 @@ const ChatPane = (() => {
     if (!c) return;
     closeMenu();
     if (c.where === 'terminal') {
-      input().value = '';
-      autosize();
-      hooks.openTerminal(`/${c.name}`);
+      input().value = `/${c.name}`;
+      send();
       return;
     }
     input().value = `/${c.name} `;
@@ -465,32 +521,59 @@ const ChatPane = (() => {
 
   // ---- lifecycle ---------------------------------------------------------
 
-  function clearLog() {
+  // Everything bound to one conversation: the log, quotes waiting to be
+  // sent, the draft and the slash menu.
+  function reset() {
+    retireApprovals();
     replies = new Map();
     approvals.clear();
     lastTurn = 0;
     logEl().replaceChildren();
+    chips = [];
+    renderChips();
+    input().value = '';
+    autosize();
+    closeMenu();
+    clearNotice();
+  }
+
+  // A new driver numbers its turns from one again: earlier replies stay on
+  // screen but take no more events, and whatever they were still doing ends.
+  function detachReplies() {
+    retireApprovals();
+    for (const r of replies.values()) {
+      r.node.classList.remove('streaming');
+      r.steps.classList.remove('running');
+      for (const t of r.tools.values()) if (t.status === 'running') onToolEnd(r, t);
+    }
+    replies = new Map();
+    lastTurn = 0;
+  }
+
+  function onToolEnd(r, t) {
+    t.status = 'unfinished';
+    r.list.querySelector(`[data-id="${CSS.escape(t.id)}"]`)?.replaceWith(stepLine(t));
   }
 
   // resume: null for a fresh conversation (the log is cleared), 'latest' when
   // coming back from the terminal, 'last' to restart the same session.
   async function start({ resume = null } = {}) {
-    clearNotice();
     commands = [];
     if (!resume) {
-      clearLog();
+      reset();
       logEl().append(el('div', 'chat-divider', `New chat in ${folderName}`));
-    } else if (logEl().childElementCount) logEl().append(el('div', 'chat-divider', resume === 'latest' ? 'Continued from the terminal' : 'Restarted'));
+    } else {
+      clearNotice();
+      detachReplies();
+      if (logEl().childElementCount) logEl().append(el('div', 'chat-divider', resume === 'latest' ? 'Continued from the terminal' : 'Restarted'));
+    }
     setState('starting');
     return window.papyr.chat.start({ resume });
   }
 
-  function stop() {
-    window.papyr.chat.stop();
-  }
-
-  function addQuote(text, source) {
-    chips.push({ text, source });
+  // where: { paper, page } when the quote came from a page of a paper.
+  function addQuote(text, source, where = {}) {
+    chips.push({ text, source, paper: where.paper || null, page: Number.isInteger(where.page) ? where.page : null });
     renderChips();
   }
 
@@ -538,7 +621,7 @@ const ChatPane = (() => {
   return {
     init,
     start,
-    stop,
+    reset,
     addQuote,
     setAssistant,
     setFolder,
