@@ -698,8 +698,9 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
   text-overflow: ellipsis;
   min-width: 0;
 }
-/* The status gives way (ellipsis, full text in its title) so Restart and
-   Hide stay whole in a pane just wider than the narrow cutoff below. */
+/* The status keeps its whole word: the folder, then the assistant's name,
+   give way first. Only at 380 px and below may it wrap or clip (full text
+   in its title). */
 #term-status {
   font-size: 13px;
   font-weight: 400;
@@ -709,7 +710,7 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
 }
 #term-status.running::before {
   content: "";
@@ -754,6 +755,7 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
   #term-pane .pane-header { padding-left: 8px; padding-right: 6px; gap: 4px; }
   #term-pane .tool-name { padding-left: 2px; }
   #term-status {
+    flex-shrink: 1;
     margin-left: 2px;
     white-space: normal;
     line-height: 15px;
@@ -831,10 +833,11 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
 }
 #term-bar-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-#chat { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 14px; line-height: 1.45; color: var(--ink); }
-/* In a short pane (110 px leaves 64 px below the header) the log keeps a
-   strip and the notice and composer scroll within what is left, so Send,
-   Stop, quotes and requests all stay reachable. */
+/* The log takes what height there is; the notice and composer keep their
+   own. In a short pane (110 px leaves 64 px below the header) the log
+   keeps a strip and the whole chat scrolls, so a notice's buttons, Send,
+   Stop and quotes can all be reached. */
+#chat { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; font-size: 14px; line-height: 1.45; color: var(--ink); }
 #chat-log {
   flex: 1 1 0;
   min-height: 32px;
@@ -855,6 +858,8 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+/* sent while a reply was still running: it goes out once that reply stops */
+.msg.user.queued { opacity: 0.6; }
 .msg-quote {
   display: block;
   margin: 2px 0 7px;
@@ -960,9 +965,7 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
 .msg-foot.error { color: var(--danger); }
 
 #chat-notice {
-  flex: 0 1 auto;
-  min-height: 0;
-  overflow-y: auto;
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -975,10 +978,11 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
   font-size: 13px;
 }
 #chat-notice-text { flex: 1 1 180px; min-width: 0; }
+.chat-notice-path { display: block; font-family: var(--font-mono); font-size: 0.92em; overflow-wrap: anywhere; }
 #chat-notice .text-btn { color: var(--warn-fg); }
 #chat-notice .text-btn:hover { background: color-mix(in srgb, var(--warn-fg) 14%, transparent); }
 
-#chat-compose { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; position: relative; padding: 8px 14px 12px 16px; border-top: 1px solid var(--line); }
+#chat-compose { flex: none; display: flex; flex-direction: column; position: relative; padding: 8px 14px 12px 16px; border-top: 1px solid var(--line); }
 #chat-compose-body { min-height: 0; overflow-y: auto; }
 #chat-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 7px; max-height: 96px; overflow-y: auto; }
 #chat-chips[hidden] { display: none; }
@@ -1058,7 +1062,7 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
 .slash-desc { color: var(--mid); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .slash-term { margin-left: auto; color: var(--faint); flex: none; }
 
-/* The folder name gives way before the status, and below 460 px it goes
+/* The folder name gives way first, and below 460 px it goes
    with the view switch's words (their icons stay): clipped further it
    shrinks to a letter or two that name no folder. Then the chat's wide
    margins go. */

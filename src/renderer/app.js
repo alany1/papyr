@@ -318,23 +318,30 @@
   // A quote's page link: open that paper if another is showing, then move
   // to the page with the viewer's own page steps once it has reported its
   // pages.
+  // { relPath, page }: kept only for the paper it was meant for.
   let pendingPage = null;
   function gotoPage(page) {
     if (!pageInfo) {
-      pendingPage = page;
+      pendingPage = selected ? { relPath: selected.relPath, page } : null;
       return;
     }
     const delta = Math.min(pageInfo.pages, Math.max(1, page)) - pageInfo.page;
     if (delta) pdfFrame.contentWindow?.postMessage({ type: 'papyr-goto-page', delta }, '*');
   }
+  // The quote's paper as the library has it now; false when it is gone
+  // (moved, renamed or deleted since the quote was taken).
   async function openQuotedPage(paper, page) {
+    const { papers } = await window.papyr.listPapers();
+    const current = papers.find((p) => p.relPath === paper.relPath);
+    if (!current) return false;
     Layout.reveal('pdf');
-    if (!selected || selected.relPath !== paper.relPath) {
-      pendingPage = page;
-      await selectPaper(paper);
-      return;
+    if (!selected || selected.relPath !== current.relPath) {
+      pendingPage = { relPath: current.relPath, page };
+      await selectPaper(current);
+      return true;
     }
     gotoPage(page);
+    return true;
   }
 
   async function selectPaper(paper, ev) {
@@ -805,9 +812,9 @@
       pageInfo = { page: d.page, pages: d.pages };
       updatePageControls();
       if (pendingPage !== null) {
-        const page = pendingPage;
+        const { relPath, page } = pendingPage;
         pendingPage = null;
-        gotoPage(page);
+        if (selected && selected.relPath === relPath) gotoPage(page);
       }
     } else if (d && d.type === 'papyr-find-open') {
       openFind(typeof d.seed === 'string' ? d.seed : '');

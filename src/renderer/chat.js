@@ -88,17 +88,22 @@ const ChatPane = (() => {
     hooks.onStatus(next);
   }
 
+  // The folder a trust notice named, sent back with the yes so it can only
+  // trust that folder.
+  let trustFolder = null;
   function showNotice(kind, text) {
     const notice = $('chat-notice');
+    trustFolder = kind === 'trust' ? text : null;
     notice.hidden = false;
     notice.dataset.kind = kind;
     const name = NAMES[assistant] || assistant;
     const words = {
       missing: `${name} is not installed, or Papyr cannot find it on your PATH. Install it, then open the terminal to check.`,
       'signed-out': `${name} is not signed in. Open the terminal to sign in, then come back to the chat.`,
-      trust: `${name} can run startup hooks and MCP servers set up in ${folderName} before it asks you anything. Start it here only if you trust this folder.`,
+      trust: `${name} can run startup hooks and MCP servers set up in this folder before it asks you anything. Start it here only if you trust this folder:`,
     };
     $('chat-notice-text').textContent = words[kind] || text;
+    if (kind === 'trust') $('chat-notice-text').append(el('span', 'chat-notice-path', text));
     $('chat-notice-trust').hidden = kind !== 'trust';
     $('chat-notice-terminal').hidden = kind === 'error' && state !== 'stopped';
   }
@@ -115,7 +120,11 @@ const ChatPane = (() => {
     if (!q.paper || !Number.isInteger(q.page) || !hooks.openPage) return el('span', cls, text);
     const a = el('button', `${cls} page-link`, text);
     a.title = `Open p.${q.page} of ${q.paper.base || 'the paper'}`;
-    a.addEventListener('click', () => hooks.openPage(q.paper, q.page));
+    a.addEventListener('click', async () => {
+      if (await hooks.openPage(q.paper, q.page)) return;
+      a.disabled = true;
+      a.title = `${q.paper.base || 'This paper'} is no longer in the library`;
+    });
     return a;
   }
 
@@ -348,6 +357,13 @@ const ChatPane = (() => {
       case 'notice':
         showNotice(ev.kind, ev.text);
         break;
+      case 'queued-sent':
+        if (waiting) waiting.bubble.classList.remove('queued');
+        waiting = null;
+        break;
+      case 'queued-dropped':
+        restoreWaiting();
+        break;
       default:
     }
   }
@@ -388,6 +404,22 @@ const ChatPane = (() => {
   // composer only once the agent took it; a refused one is taken off the log
   // and stays in the composer with its quotes.
   let sending = false;
+  // A message sent while a reply runs waits for that reply to stop; if it
+  // never goes out, it comes back to the composer with its quotes.
+  let waiting = null;
+  function restoreWaiting() {
+    if (!waiting) return;
+    const { bubble, text, quotes } = waiting;
+    waiting = null;
+    bubble.remove();
+    chips = [...quotes.filter((q) => !chips.includes(q)), ...chips];
+    renderChips();
+    if (!input().value.trim()) {
+      input().value = text;
+      autosize();
+    }
+  }
+
   async function send() {
     const text = input().value.trim();
     if (!text && chips.length === 0) return;
@@ -401,10 +433,15 @@ const ChatPane = (() => {
       hooks.openTerminal(text);
       return;
     }
-    const quotes = chips.slice();
+    // A command stays first, so the agent still reads it as one; quotes go
+    // after it only for a command that takes words, and otherwise stay as
+    // chips for the next message.
+    const takesQuotes = !slash || Boolean(command && (command.skillPath || command.hint));
+    const quotes = takesQuotes ? chips.slice() : [];
     const quoted = quotes.map((c) => `"${c.text}" (${c.source})`).join('\n');
-    const message = [quoted, text].filter(Boolean).join('\n\n');
+    const message = slash ? [text, quoted].filter(Boolean).join('\n\n') : [quoted, text].filter(Boolean).join('\n\n');
     closeMenu();
+    const queuing = state === 'busy';
     const bubble = userMessage(text, quotes);
     sending = true;
     let res = null;
@@ -416,6 +453,10 @@ const ChatPane = (() => {
     if (!res || !res.ok) {
       bubble.remove();
       return;
+    }
+    if (queuing) {
+      bubble.classList.add('queued');
+      waiting = { bubble, text, quotes };
     }
     chips = chips.filter((c) => !quotes.includes(c));
     renderChips();
@@ -526,6 +567,7 @@ const ChatPane = (() => {
   // Everything bound to one conversation: the log, quotes waiting to be
   // sent, the draft and the slash menu.
   function reset() {
+    waiting = null;
     retireApprovals();
     replies = new Map();
     approvals.clear();
@@ -615,7 +657,8 @@ const ChatPane = (() => {
     $('chat-stop').addEventListener('click', () => window.papyr.chat.interrupt());
     $('chat-notice-terminal').addEventListener('click', () => hooks.openTerminal(null));
     $('chat-notice-trust').addEventListener('click', async () => {
-      await window.papyr.chat.trust();
+      const r = await window.papyr.chat.trust(trustFolder);
+      if (!r || !r.ok) return; // the window has moved to another folder, which starts on its own
       await start({ resume: lastResume });
       input().focus();
     });
