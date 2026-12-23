@@ -58,6 +58,15 @@ if (!['claude', 'codex'].includes(agent) || !real || !work) {
   process.exit(2);
 }
 
+// A recording is meant to use the program's own sign-in and history (~/.claude
+// or ~/.codex); a profile folder inherited from the environment would put the
+// requests on another sign-in, so it stops instead of passing that on.
+const profileVar = { claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME' }[agent];
+if (real !== '--rescrub' && process.env[profileVar]) {
+  console.error(`record.js: ${profileVar} is set, so ${agent} would use that profile instead of its own; unset it to record`);
+  process.exit(2);
+}
+
 const raw = path.join(work, `${agent}.raw.jsonl`);
 const realWork = fs.realpathSync(work);
 const out = path.join(work, `${agent}.jsonl`);

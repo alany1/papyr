@@ -153,6 +153,24 @@ const MAKERS = {
   OUT({ type: 'assistant', message: { id: 'msg_s2', role: 'assistant', content: [{ type: 'text', text: 'Sure, here is the short version.' }] }, ...base, uuid: u() });
   result();
   },
+  // a request after a streamed preamble taller than the chat log
+  'claude-preamble': () => {
+    IN({ request_id: 'i1', type: 'control_request', request: { subtype: 'initialize' } });
+    OUT({ type: 'control_response', response: { subtype: 'success', request_id: 'i1', response: { commands: [] } } });
+    IN({ type: 'user', message: { role: 'user', content: 'q1' }, parent_tool_use_id: null, session_id: '' });
+    OUT({ type: 'system', subtype: 'init', cwd: W, tools: ['Write'], model: 'claude-model', permissionMode: 'default', slash_commands: [], claude_code_version: '2.1.354', ...base, uuid: u() });
+    const pre = Array.from({ length: 40 }, (_, i) => `${i + 1}. The encoder sees only the visible patches, and the decoder rebuilds the rest.`).join('\n');
+    streamText('msg_p1', pre);
+    OUT({ type: 'assistant', message: { id: 'msg_p1', role: 'assistant', content: [{ type: 'text', text: pre }] }, ...base, uuid: u() });
+    const input = { file_path: `${W}/notes.md`, content: 'notes\n' };
+    OUT({ type: 'assistant', message: { id: 'msg_p2', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_p1', name: 'Write', input }] }, ...base, uuid: u() });
+    OUT({ type: 'control_request', request_id: 'p1', request: { subtype: 'can_use_tool', tool_name: 'Write', input, permission_suggestions: [], tool_use_id: 'toolu_p1' } });
+    IN({ type: 'control_response', response: { subtype: 'success', request_id: 'p1', response: { behavior: 'allow' } } });
+    OUT({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_p1', content: 'File created successfully' }] }, ...base, uuid: u() });
+    streamText('msg_p3', 'Wrote notes.md.');
+    OUT({ type: 'assistant', message: { id: 'msg_p3', role: 'assistant', content: [{ type: 'text', text: 'Wrote notes.md.' }] }, ...base, uuid: u() });
+    result();
+  },
   'codex-signed-out': () => {
   IN({ id: 1, method: 'initialize', params: {} });
   OUT({ id: 1, result: { userAgent: 'codex/0.179.0' } });

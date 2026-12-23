@@ -550,6 +550,28 @@ async function run(win) {
       await js(`document.querySelector('.approval:not(.resolved) .approval-detail')?.textContent`));
       await js(`document.querySelector('.approval:not(.resolved) button[data-choice="deny"]').click()`);
       await ready();
+
+      // A request after a preamble taller than the log keeps its choices in view.
+      setMode('preamble');
+      await js(`document.getElementById('chat-new').click()`);
+      await waitUntil(() => starts('claude').slice(-1)[0].mode === 'preamble');
+      await ready();
+      await say('Explain the method, then write notes.md');
+      check('a request after a long preamble shows its choices in the log', await waitFor(`(() => {
+        const b = document.querySelector('.approval:not(.resolved) button[data-choice="allow"]');
+        if (!b) return false;
+        const log = document.getElementById('chat-log').getBoundingClientRect(), r = b.getBoundingClientRect();
+        return document.getElementById('chat-log').scrollHeight > document.getElementById('chat-log').clientHeight * 2
+          && r.top >= log.top && r.bottom <= log.bottom; })()`),
+      await js(`(() => { const b = document.querySelector('.approval:not(.resolved) button'); const l = document.getElementById('chat-log');
+        return JSON.stringify({ button: b && b.getBoundingClientRect().toJSON(), log: l.getBoundingClientRect().toJSON(), sh: l.scrollHeight, st: l.scrollTop }); })()`));
+      await js(`document.querySelector('.approval:not(.resolved) button[data-choice="allow"]').click()`);
+      check('the answered request then sits above the reply text', await waitFor(`(() => { const r = ${lastReply};
+        const c = r.querySelector('.approval.resolved');
+        return !!c && r.querySelector('.md').textContent.includes('Wrote notes.md')
+          && !!(c.compareDocumentPosition(r.querySelector('.md')) & Node.DOCUMENT_POSITION_FOLLOWING); })()`, 8000),
+      await js(`${lastReply}?.textContent`));
+      await ready();
       setMode('');
 
       // A session recorded from the real claude replays the same way.
@@ -579,11 +601,9 @@ async function run(win) {
       JSON.stringify(answerTo(recorded[0])));
       check('the recorded Claude reply follows the allowed edit', await waitFor(`${lastReply}.querySelector('.md').textContent.includes('I created summary.md')`, 8000),
         await js(`${lastReply}?.textContent`));
-      // Seen in the live proof: the answered request sat below the reply it led to.
       check('the answered request sits above the reply text that followed it', await js(`(() => { const r = ${lastReply};
         const c = r.querySelector('.approval.resolved');
         return !!c && !!(c.compareDocumentPosition(r.querySelector('.md')) & Node.DOCUMENT_POSITION_FOLLOWING); })()`));
-      // Seen in the live proof: Codex listed files bare and each became a link to a web address.
       check('a bare file name in a reply stays text while a full address links', await js(`(() => {
         const d = document.createElement('div'); d.innerHTML = Markdown.renderReply('Saw summary.md and AGENTS.md; see https://arxiv.org/abs/2111.06377');
         return JSON.stringify([...d.querySelectorAll('a')].map((a) => a.getAttribute('href'))); })()`) === '["https://arxiv.org/abs/2111.06377"]',

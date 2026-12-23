@@ -194,5 +194,6 @@ app picks the new file up through its watcher.
   written by `node scripts/standins/synthetic.js`, except `claude-recorded` and
   `codex-recorded`, which `scripts/standins/record.js` recorded from the real programs in an
   empty folder (it keeps only what the replay reads, with no usage, timings or tool output,
-  synthetic ids and no local paths, for reading before it is kept).
+  synthetic ids and no local paths, for reading before it is kept). It refuses to record while
+  `CLAUDE_CONFIG_DIR` or `CODEX_HOME` is set, so a recording uses the program's own sign-in.
 - If node-pty complains about `NODE_MODULE_VERSION`, run `npm run rebuild`.

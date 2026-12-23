@@ -272,10 +272,11 @@ const ChatPane = (() => {
     card.append(row);
     card.choices = ev.choices;
     approvals.set(ev.id, card);
+    card.reply = r;
     // Focus stays where it is: a key meant for the composer must never
-    // answer the request.
-    // Above the reply's text: the text that follows an answer arrives after it.
-    keepScrolled(() => r.node.insertBefore(card, r.body));
+    // answer the request. A waiting request sits at the end of its reply so
+    // its choices stay in view under a long preamble.
+    keepScrolled(() => r.node.insertBefore(card, r.foot));
   }
 
   // Requests of a driver that is gone can no longer be answered.
@@ -297,6 +298,10 @@ const ChatPane = (() => {
     }[ev.why];
     card.classList.add('resolved', allowed ? 'allowed' : 'denied');
     card.querySelector('.approval-choices').replaceWith(el('div', 'approval-outcome', why || (choice ? choice.label : 'Declined')));
+    // The reply's text is one rendered block, and what the agent writes after
+    // the answer joins it, so an answered request moves above that block.
+    const r = card.reply;
+    if (r && card.parentNode === r.node) keepScrolled(() => r.node.insertBefore(card, r.body));
   }
 
   // ---- events ------------------------------------------------------------
