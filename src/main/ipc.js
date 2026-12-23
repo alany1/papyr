@@ -48,12 +48,17 @@ function pushState(s) {
 // reload, or a switch made in the other window, never changes it underneath.
 // Stop this window's assistant, terminal or chat, and drop any start still
 // waiting its turn (see exclusive below).
-// A new folder or assistant (or a closing window) also ends the conversation:
-// nothing from it is handed on to the next start.
+// A new folder or assistant (or a closing window) also ends the conversation.
 function stopAssistant(s) {
   s.viewSeq = (s.viewSeq || 0) + 1;
   s.pty.kill();
   s.chat.stop();
+  endConversation(s);
+}
+
+// Nothing from the conversation so far is handed on to the next start, in
+// either view. Done at once, before any start waiting its turn reads it.
+function endConversation(s) {
   s.chat.forget();
   s.lastView = null;
   s.terminalSince = 0;
@@ -343,10 +348,7 @@ function register(h) {
     s.chat.stop();
     // A terminal started fresh (launch, Restart) ends the chat's conversation
     // at once, as New chat does.
-    if (!handoff) {
-      s.chat.forget();
-      s.held = null;
-    }
+    if (!handoff) endConversation(s);
     return exclusive(s, async (current) => {
       let resume = null;
       let since = Date.now();
@@ -396,10 +398,7 @@ function register(h) {
     s.chat.stop();
     // A fresh start (New chat) drops the old conversation at once, so
     // Terminal chosen before the new one is ready never resumes it.
-    if (!want) {
-      s.chat.forget();
-      s.held = null;
-    }
+    if (!want) endConversation(s);
     return exclusive(s, async (current) => {
       // 'latest' when the terminal never got to start (a quick reversal) is
       // the chat's own session again.
