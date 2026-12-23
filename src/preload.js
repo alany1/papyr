@@ -46,6 +46,15 @@ contextBridge.exposeInMainWorld('papyr', {
     onData: (cb) => ipcRenderer.on('pty:data', (_e, data) => cb(data)),
     onExit: (cb) => ipcRenderer.on('pty:exit', (_e, info) => cb(info)),
   },
+  // The chat view of the same assistant (see src/main/agent/chat.js)
+  chat: {
+    start: (opts) => ipcRenderer.invoke('chat:start', opts),
+    stop: () => ipcRenderer.invoke('chat:stop'),
+    send: (text, opts) => ipcRenderer.invoke('chat:send', text, opts),
+    answer: (id, choice) => ipcRenderer.invoke('chat:answer', id, choice),
+    interrupt: () => ipcRenderer.invoke('chat:interrupt'),
+    onEvent: (cb) => ipcRenderer.on('chat:event', (_e, event) => cb(event)),
+  },
   onLibraryChanged: (cb) => ipcRenderer.on('library:changed', (_e, payload) => cb(payload)),
   onNoteChangedOnDisk: (cb) => ipcRenderer.on('note:changed-on-disk', (_e, payload) => cb(payload)),
   onFlushRequest: (cb) => ipcRenderer.on('app:flush-request', () => cb()),

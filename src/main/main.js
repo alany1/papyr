@@ -13,7 +13,9 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 // Load the test observers before startup so they catch even a brief activation.
-const e2e = process.env.PAPYR_E2E ? require('./e2e') : null;
+const e2e = process.env.PAPYR_E2E
+  ? require(process.env.PAPYR_E2E_SUITE === 'chat' ? './e2e-chat' : './e2e')
+  : null;
 // The suite rewrites its config, library and workspace and types into its
 // terminal; only scripts/e2e.sh (npm test) gives it throwaway folders under
 // the temp folder and the stand-in shell, so refuse anything else before a
@@ -39,6 +41,7 @@ if (process.env.PAPYR_USER_DATA) {
 
 const config = require('./config');
 const ptyManager = require('./ptyManager');
+const chat = require('./agent/chat');
 const watcher = require('./watcher');
 const ipc = require('./ipc');
 const sessions = require('./sessions');
@@ -165,6 +168,9 @@ function createWindow(kind, folder) {
     folder,
     win,
     pty: ptyManager.create(),
+    chat: chat.create((event) => {
+      if (!win.isDestroyed()) win.webContents.send('chat:event', event);
+    }),
     watcher: watcher.create(),
     viewState: { currentPaper: null, currentNote: null, currentDoc: null },
     closeFlushed: false,
@@ -212,6 +218,7 @@ function createWindow(kind, folder) {
       finished = true;
       session.closeFlushed = true;
       session.pty.kill();
+      session.chat.stop();
       session.watcher.stop();
       win.destroy();
     };
@@ -310,6 +317,7 @@ async function chooseWorkspaceFolder() {
     s.viewState = { currentPaper: null, currentNote: null, currentDoc: null };
     ipc.startWatching(s);
     s.pty.kill();
+    s.chat.stop();
     s.win.setTitle(`Papyr — ${path.basename(folder)}`);
     s.win.webContents.send('folder:changed', { folder });
   }
@@ -384,6 +392,7 @@ app.on('before-quit', () => {
   quitting = true;
   for (const s of sessions.all()) {
     s.pty.kill();
+    s.chat.stop();
     s.watcher.stop();
   }
 });

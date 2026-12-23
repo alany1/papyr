@@ -5,12 +5,6 @@ const Note = (() => {
   const banner = document.getElementById('note-banner');
   const modeBtn = document.getElementById('note-mode');
 
-  const md = markdownit({ html: false, linkify: true, breaks: true }).use(texmath, {
-    engine: katex,
-    delimiters: 'dollars',
-    katexOptions: { throwOnError: false },
-  });
-
   // What the pane shows: a paper's paired note ({ kind: 'note', base }) or a
   // workspace document ({ kind: 'doc', rel }). Same editor, different file.
   let current = null;
@@ -42,7 +36,7 @@ const Note = (() => {
       });
       front = `<div class="note-front">${rows.join('<span class="fm-sep">·</span>')}</div>`;
     }
-    view.innerHTML = front + md.render(text);
+    view.innerHTML = front + Markdown.render(text);
   }
 
   // The button names what it does next: Edit shows the Markdown source,

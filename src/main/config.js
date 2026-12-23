@@ -108,7 +108,23 @@ const UI_KEYS = new Set([
   'lastDoc',
   'collapsedCollections',
   'shortcuts',
+  'assistantView', // 'chat' (the default) or 'terminal', per window kind
 ]);
+
+// How the chat draws replies, shared by both windows: tool steps folded to
+// one summary line per reply or listed as they happen, and the answer text in
+// the interface's sans or the note's serif. Only these values are accepted.
+const AGENT_VIEW = {
+  toolActivity: ['one-line-per-reply', 'every-step'],
+  answerFont: ['sans', 'serif'],
+};
+
+function agentView() {
+  const saved = config.agentView && typeof config.agentView === 'object' ? config.agentView : {};
+  const out = {};
+  for (const [key, allowed] of Object.entries(AGENT_VIEW)) out[key] = allowed.includes(saved[key]) ? saved[key] : allowed[0];
+  return out;
+}
 
 // One light/dark theme for every window, the PDF pages included. Unset means
 // the starting theme; only a press of the theme button saves a choice.
@@ -199,5 +215,6 @@ function get() {
 }
 
 module.exports = {
+  agentView,
   init, get, setLibraryPath, setUi, uiFor, setWorkspacePath, setWorkspaceOpen, setAssistant, getTheme, setTheme, ASSISTANTS,
 };

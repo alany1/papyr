@@ -131,7 +131,7 @@
     const snippet = clean ? `"${clean}" (${oneLine(source)}) ` : '';
     Layout.reveal('term');
     dismissDrawer();
-    if (snippet && !TermPane.insert(snippet)) {
+    if (snippet && !TermPane.quote(clean, oneLine(source), snippet)) {
       TermPane.promptRestart('quote');
       window.__papyrLastQuote = null; // diagnostics / tests
       return;
@@ -681,7 +681,15 @@
     WorkspaceSidebar.setDocs(docs);
     const last = docs.find((d) => d.rel === ui.lastDoc);
     if (last) await selectDoc(last);
-    await TermPane.init({ assistant: cfg.assistant, assistants: cfg.assistants, folder: cfg.folder, theme: Theme.get() });
+    await TermPane.init({
+      assistant: cfg.assistant,
+      assistants: cfg.assistants,
+      folder: cfg.folder,
+      theme: Theme.get(),
+      kind: 'workspace',
+      view: ui.assistantView,
+      agentView: cfg.agentView,
+    });
   }
 
   const cfg = await window.papyr.getConfig();
@@ -854,5 +862,13 @@
   const lastPaper = papers.find((p) => p.relPath === ui.lastPaper);
   if (lastPaper) await selectPaper(lastPaper);
 
-  await TermPane.init({ assistant, assistants, folder: libraryPath, theme: Theme.get() });
+  await TermPane.init({
+    assistant,
+    assistants,
+    folder: libraryPath,
+    theme: Theme.get(),
+    kind: 'library',
+    view: ui.assistantView,
+    agentView: cfg.agentView,
+  });
 })().catch(console.error);

@@ -68,6 +68,7 @@ function register(h) {
       ui: config.uiFor(s.kind),
       assistant: commandOf(s),
       assistants: config.ASSISTANTS,
+      agentView: config.agentView(),
       workspacePath: config.get().workspacePath,
       theme: config.getTheme(),
     };
@@ -91,7 +92,8 @@ function register(h) {
     if (!config.setAssistant(name)) return { ok: false, error: 'Unknown assistant' };
     const s = S(e);
     s.command = name;
-    s.pty.kill(); // this window's renderer restarts its terminal with the new command
+    s.pty.kill(); // this window's renderer restarts its view with the new command
+    s.chat.stop();
     return { ok: true, assistant: name };
   });
 
@@ -116,6 +118,7 @@ function register(h) {
     s.viewState = { currentPaper: null, currentNote: null, currentDoc: null };
     startWatching(s);
     s.pty.kill();
+    s.chat.stop();
     return { libraryPath: folder, folder };
   });
 
@@ -306,14 +309,54 @@ function register(h) {
   ipcMain.handle('workspace:open', () => (hooks.openWorkspace ? hooks.openWorkspace() : null));
 
   // ---- assistant process ----
+  // One conversation, two views: the terminal and the chat never run at once.
+  // Starting the terminal stops the chat and resumes its session there (an
+  // id the chat reported), and starting the chat stops the terminal.
   ipcMain.handle('pty:start', (e, size) => {
     const s = S(e);
+    const resume = size && size.handoff ? s.chat.sessionId() : null;
+    s.chat.stop();
+    s.terminalSince = Date.now();
+    s.terminalResumed = resume;
     return s.pty.start({
       cols: size && size.cols,
       rows: size && size.rows,
       cwd: s.folder,
       command: commandOf(s),
+      resume,
     });
+  });
+
+  // Coming back from the terminal (resume 'latest') picks up the folder's
+  // newest session if the terminal touched one, else the session it was
+  // handed; an older conversation in the folder is never revived. Otherwise
+  // the chat starts fresh, or ('last') picks up the session it just had.
+  ipcMain.handle('chat:start', (e, opts) => {
+    const s = S(e);
+    s.pty.kill();
+    const want = opts && opts.resume;
+    const resume = want === 'latest'
+      ? { since: s.terminalSince || Date.now(), fallback: s.terminalResumed || null }
+      : want === 'last' ? s.chat.sessionId() : null;
+    return s.chat.start({ assistant: commandOf(s), cwd: s.folder, resume });
+  });
+
+  ipcMain.handle('chat:stop', (e) => {
+    S(e).chat.stop();
+    return { ok: true };
+  });
+
+  ipcMain.handle('chat:send', (e, text, opts) => {
+    if (typeof text !== 'string' || !text.trim()) return { ok: false };
+    const skillPath = opts && typeof opts.skillPath === 'string' ? opts.skillPath : undefined;
+    return { ok: S(e).chat.send(text, { skillPath }) };
+  });
+
+  ipcMain.handle('chat:answer', (e, id, choice) => ({ ok: S(e).chat.answer(String(id), String(choice)) }));
+
+  ipcMain.handle('chat:interrupt', async (e) => {
+    await S(e).chat.interrupt();
+    return { ok: true };
   });
 
   ipcMain.handle('pty:kill', (e) => {

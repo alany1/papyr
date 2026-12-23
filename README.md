@@ -10,8 +10,13 @@ Claude Code assistant that can see every paper and note.
   Notes are created on first selection and autosaved as you type. Reading mode renders
   markdown + LaTeX (KaTeX, `$…$` and `$$…$$`) Obsidian-style; toggle edit/reading with the
   Edit / Read button in its header, ⌘E, or double-click the rendered view to edit.
-- **Assistant pane** — a real Claude Code session whose working directory is your library,
-  so it can read and write across all papers and notes, and use its own web access.
+- **Assistant pane** — a real Claude Code (or Codex) session whose working directory is
+  your library, so it can read and write across all papers and notes, and use its own web
+  access. It shows as a **chat** by default: replies render as markdown with math, tool
+  steps fold into one line per reply, and the agent's permission requests appear inline
+  with its own choices. **Chat | Terminal** in the header hands the same conversation to
+  the agent's own terminal program (`claude --resume <id>` / `codex resume <id>`) and
+  back.
 
 The top bar carries the Library button, the open paper's collection and title, page
 controls, **Dark mode / Light mode**, **Quote**, and the shortcuts button. The one theme
@@ -127,9 +132,11 @@ into the editor live, and never clobber unsaved typing (you get a Reload / Keep 
   it points to — the reference entry, read from the PDF's text. Clicking pins the card
   instead of jumping; its "Go to page" (or ⌘-click on the link) jumps there.
 - **Quote** (the top-bar button, the button that appears over a selection on the page,
-  or ⌘⌥K) puts the current selection (PDF or note) into the assistant input as
-  `"…" (paper, p.N)` without sending it, shows the terminal if it was hidden, and focuses
-  it — select a passage, quote, ask away. With nothing selected it just focuses the assistant.
+  or ⌘⌥K) puts the current selection (PDF or note) into the assistant without sending it,
+  shows the pane if it was hidden, and focuses it — select a passage, quote, ask away. In
+  the chat it becomes a chip with its page above the message box, and the message carries
+  it as `"…" (paper, p.N)`; in the terminal that text is typed into the input line. With
+  nothing selected it just focuses the assistant.
 - The keyboard button in the top bar opens the **shortcuts panel**: every keyboard
   shortcut, click one to rebind it (persisted in config as `ui.shortcuts`).
 - The button in the assistant pane's header switches between the `claude` and `codex`
@@ -139,6 +146,18 @@ into the editor live, and never clobber unsaved typing (you get a Reload / Keep 
   press Restart or any key in the terminal pane to start it again. Quote waits for the
   restart: the selection stays and Restart is offered. Each window keeps the assistant
   it started with until you switch it there.
+- **The chat** runs the same installed program headless — Claude Code through the Agent
+  SDK, Codex through `codex app-server` — so it uses your own sign-in, settings, skills and
+  MCP servers, with no API key. Approvals follow your own settings; "for this chat"
+  choices last until the chat ends and are never written to a settings file. ↩ sends,
+  ⇧↩ adds a line, Esc stops a reply, and sending while a request waits declines it. `/`
+  lists the agent's commands; those that need its own interface are listed under "Opens
+  the terminal". + starts a new chat; each launch starts a fresh one. If the program is
+  missing or signed out, the chat says so and offers to open the terminal.
+- Each kind of window remembers its last view (`ui.assistantView` /
+  `workspaceUi.assistantView`: `chat` or `terminal`). Two optional config keys set how the
+  chat draws replies: `agentView.toolActivity` (`one-line-per-reply`, the default, or
+  `every-step`) and `agentView.answerFont` (`sans`, the default, or `serif`).
 
 **Importing from the command line** (no app needed): `npm run import -- <arxiv-or-pdf-url> [collection]`
 uses the same importer as drag-and-drop (arXiv title lookup, dedup) and prints the paper's
@@ -153,4 +172,7 @@ app picks the new file up through its watcher.
   and a stand-in terminal shell (safe while a real Papyr instance is running); exits
   nonzero on failure. A `PAPYR_E2E` launch is refused unless its config, library and
   workspace folders are under the system temp folder and the stand-in shell is in use.
+  The chat view's suite (`src/main/e2e-chat.js`) runs after it against stand-in `claude`
+  and `codex` programs (`scripts/standins`) that replay recorded sessions, so no test
+  signs in or calls a model.
 - If node-pty complains about `NODE_MODULE_VERSION`, run `npm run rebuild`.
