@@ -159,7 +159,7 @@ const MAKERS = {
     OUT({ type: 'control_response', response: { subtype: 'success', request_id: 'i1', response: { commands: [] } } });
     IN({ type: 'user', message: { role: 'user', content: 'q1' }, parent_tool_use_id: null, session_id: '' });
     OUT({ type: 'system', subtype: 'init', cwd: W, tools: ['Write'], model: 'claude-model', permissionMode: 'default', slash_commands: [], claude_code_version: '2.1.354', ...base, uuid: u() });
-    const pre = Array.from({ length: 40 }, (_, i) => `${i + 1}. The encoder sees only the visible patches, and the decoder rebuilds the rest.`).join('\n');
+    const pre = Array.from({ length: 16 }, (_, i) => `${i + 1}. The encoder sees only visible patches.`).join('\n');
     streamText('msg_p1', pre);
     OUT({ type: 'assistant', message: { id: 'msg_p1', role: 'assistant', content: [{ type: 'text', text: pre }] }, ...base, uuid: u() });
     const input = { file_path: `${W}/notes.md`, content: 'notes\n' };

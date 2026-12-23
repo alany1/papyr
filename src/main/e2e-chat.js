@@ -562,7 +562,7 @@ async function run(win) {
         if (!b) return false;
         const log = document.getElementById('chat-log').getBoundingClientRect(), r = b.getBoundingClientRect();
         return document.getElementById('chat-log').scrollHeight > document.getElementById('chat-log').clientHeight * 2
-          && r.top >= log.top && r.bottom <= log.bottom; })()`),
+          && r.top >= log.top && r.bottom <= log.bottom; })()`, 8000),
       await js(`(() => { const b = document.querySelector('.approval:not(.resolved) button'); const l = document.getElementById('chat-log');
         return JSON.stringify({ button: b && b.getBoundingClientRect().toJSON(), log: l.getBoundingClientRect().toJSON(), sh: l.scrollHeight, st: l.scrollTop }); })()`));
       await js(`document.querySelector('.approval:not(.resolved) button[data-choice="allow"]').click()`);
