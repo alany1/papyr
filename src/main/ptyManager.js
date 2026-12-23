@@ -73,15 +73,23 @@ function create() {
   }
 
   // Silent kill: detaches first so onExit is not reported to the renderer.
-  // Resolves once the process has exited (or after a few seconds), also
-  // when an earlier kill's process is still on its way out.
+  // Resolves only once the process has exited, also when an earlier kill's
+  // process is still on its way out: the shell gets SIGHUP, and SIGKILL if
+  // it is still there after a few seconds.
   function kill() {
     if (!proc) return gone;
     const p = proc;
     proc = null;
     gone = new Promise((resolve) => {
-      p.onExit(() => resolve());
-      setTimeout(resolve, 3000);
+      let exited = false;
+      p.onExit(() => {
+        exited = true;
+        resolve();
+      });
+      setTimeout(() => {
+        if (exited) return;
+        try { p.kill('SIGKILL'); } catch { /* already gone */ }
+      }, 3000);
     });
     try {
       p.kill();

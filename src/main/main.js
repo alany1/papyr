@@ -217,8 +217,7 @@ function createWindow(kind, folder) {
       if (finished) return;
       finished = true;
       session.closeFlushed = true;
-      session.pty.kill();
-      session.chat.stop();
+      ipc.stopAssistant(session);
       session.watcher.stop();
       win.destroy();
     };
@@ -316,8 +315,7 @@ async function chooseWorkspaceFolder() {
     s.folder = folder;
     s.viewState = { currentPaper: null, currentNote: null, currentDoc: null };
     ipc.startWatching(s);
-    s.pty.kill();
-    s.chat.stop();
+    ipc.stopAssistant(s);
     s.win.setTitle(`Papyr — ${path.basename(folder)}`);
     s.win.webContents.send('folder:changed', { folder });
   }
@@ -391,8 +389,7 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   quitting = true;
   for (const s of sessions.all()) {
-    s.pty.kill();
-    s.chat.stop();
+    ipc.stopAssistant(s);
     s.watcher.stop();
   }
 });

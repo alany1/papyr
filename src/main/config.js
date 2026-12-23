@@ -242,6 +242,7 @@ function get() {
 
 module.exports = {
   agentView,
+  folderKey,
   isTrustedFolder,
   trustFolder,
   init, get, setLibraryPath, setUi, uiFor, setWorkspacePath, setWorkspaceOpen, setAssistant, getTheme, setTheme, ASSISTANTS,

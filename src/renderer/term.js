@@ -110,7 +110,8 @@ const TermPane = (() => {
     statusEl().classList.remove('busy');
     fitAddon.fit();
     try {
-      await window.papyr.term.start({ cols: term.cols, rows: term.rows, handoff });
+      const r = await window.papyr.term.start({ cols: term.cols, rows: term.rows, handoff });
+      if (r && r.superseded) return; // a later view or restart took its place
     } catch (err) {
       const why = String((err && err.message) || err).replace(/^Error invoking remote method '[^']+': /, '');
       term.write(`\r\n\x1b[2m[${nameOf(assistant)} could not start: ${why} — press Restart to try again]\x1b[0m\r\n`);
@@ -162,6 +163,7 @@ const TermPane = (() => {
       pendingCommand = command;
       term.reset();
       await start({ handoff: true });
+      if (view !== 'terminal') return; // switched back before it started
       fit();
       term.focus();
     } else {

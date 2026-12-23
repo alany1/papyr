@@ -46,6 +46,14 @@ function pushState(s) {
 
 // The command this window's session runs. Fixed at its first start so a
 // reload, or a switch made in the other window, never changes it underneath.
+// Stop this window's assistant, terminal or chat, and drop any start still
+// waiting its turn (see exclusive below).
+function stopAssistant(s) {
+  s.viewSeq = (s.viewSeq || 0) + 1;
+  s.pty.kill();
+  s.chat.stop();
+}
+
 function commandOf(s) {
   if (!s.command) s.command = config.get().assistant;
   return s.command;
@@ -92,8 +100,7 @@ function register(h) {
     if (!config.setAssistant(name)) return { ok: false, error: 'Unknown assistant' };
     const s = S(e);
     s.command = name;
-    s.pty.kill(); // this window's renderer restarts its view with the new command
-    s.chat.stop();
+    stopAssistant(s); // this window's renderer restarts its view with the new command
     return { ok: true, assistant: name };
   });
 
@@ -117,8 +124,7 @@ function register(h) {
     s.folder = folder;
     s.viewState = { currentPaper: null, currentNote: null, currentDoc: null };
     startWatching(s);
-    s.pty.kill();
-    s.chat.stop();
+    stopAssistant(s);
     return { libraryPath: folder, folder };
   });
 
@@ -310,27 +316,36 @@ function register(h) {
 
   // ---- assistant process ----
   // One conversation, two views: the terminal and the chat never run at once.
-  // Starting either stops the other at once, then waits for its process to
-  // exit before the new one starts, one start at a time per window. The
-  // terminal resumes the chat's session (an id the chat reported).
+  // Starting either stops whatever runs at once; then, one step at a time
+  // per window, the session to resume is chosen, the other process is waited
+  // out and the new one starts. Only the newest request starts anything: a
+  // later view request, a folder or assistant change or the window closing
+  // makes every earlier one that has not started yet give up.
   const exclusive = (s, fn) => {
-    const run = (s.assistantOp || Promise.resolve()).catch(() => {}).then(fn);
+    const seq = (s.viewSeq = (s.viewSeq || 0) + 1);
+    const current = () => seq === s.viewSeq;
+    const run = (s.assistantOp || Promise.resolve()).catch(() => {})
+      .then(() => (current() ? fn(current) : { ok: false, superseded: true }));
     s.assistantOp = run;
     return run;
   };
 
   ipcMain.handle('pty:start', (e, size) => {
     const s = S(e);
-    const resume = size && size.handoff ? s.chat.sessionId() : null;
-    const stopping = s.chat.stop();
-    return exclusive(s, async () => {
-      await stopping;
+    s.chat.stop();
+    return exclusive(s, async (current) => {
+      // the session the chat last reported, chosen after any earlier step
+      const resume = size && size.handoff ? s.chat.sessionId() : null;
+      await s.chat.stop();
+      if (!current()) return { ok: false, superseded: true };
       s.terminalSince = Date.now();
       s.terminalResumed = resume;
+      s.lastView = 'terminal';
       return s.pty.start({
         cols: size && size.cols,
         rows: size && size.rows,
-        cwd: s.folder,
+        // the same resolved path the chat uses, so both find the same sessions
+        cwd: config.folderKey(s.folder),
         command: commandOf(s),
         resume,
       });
@@ -344,20 +359,31 @@ function register(h) {
   ipcMain.handle('chat:start', (e, opts) => {
     const s = S(e);
     const want = opts && opts.resume;
-    const resume = want === 'latest'
-      ? { since: s.terminalSince || Date.now(), fallback: s.terminalResumed || null }
-      : want === 'last' ? s.chat.sessionId() : null;
-    const killing = s.pty.kill();
-    const stopping = s.chat.stop();
-    return exclusive(s, async () => {
-      await Promise.all([killing, stopping]);
-      return s.chat.start({ assistant: commandOf(s), cwd: s.folder, resume, trusted: config.isTrustedFolder(s.folder) });
+    s.pty.kill();
+    s.chat.stop();
+    return exclusive(s, async (current) => {
+      // 'latest' when the terminal never got to start (a quick reversal) is
+      // the chat's own session again.
+      const fromTerminal = want === 'latest' && s.lastView === 'terminal';
+      const resume = fromTerminal
+        ? { since: s.terminalSince, fallback: s.terminalResumed || null }
+        : want === 'latest' || want === 'last' ? s.chat.sessionId() : null;
+      await Promise.all([s.pty.kill(), s.chat.stop()]);
+      if (!current()) return { ok: false, superseded: true };
+      // One resolved path is both the folder Claude would trust and the one
+      // it starts in, and the one the trust prompt names.
+      const cwd = config.folderKey(s.folder);
+      s.lastView = 'chat';
+      return s.chat.start({ assistant: commandOf(s), cwd, resume, trusted: config.isTrustedFolder(cwd) });
     });
   });
 
-  // The user's yes to Claude loading this window's folder settings.
-  ipcMain.handle('chat:trust', (e) => {
-    config.trustFolder(S(e).folder);
+  // The user's yes to Claude loading a folder's settings, for the folder the
+  // prompt named; refused once this window has moved to another folder.
+  ipcMain.handle('chat:trust', (e, folder) => {
+    const s = S(e);
+    if (typeof folder !== 'string' || folder !== config.folderKey(s.folder)) return { ok: false, stale: true };
+    config.trustFolder(folder);
     return { ok: true };
   });
 
@@ -401,4 +427,4 @@ function register(h) {
   });
 }
 
-module.exports = { register, startWatching };
+module.exports = { register, startWatching, stopAssistant };

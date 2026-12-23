@@ -53,7 +53,7 @@ contextBridge.exposeInMainWorld('papyr', {
     send: (text, opts) => ipcRenderer.invoke('chat:send', text, opts),
     answer: (id, choice) => ipcRenderer.invoke('chat:answer', id, choice),
     interrupt: () => ipcRenderer.invoke('chat:interrupt'),
-    trust: () => ipcRenderer.invoke('chat:trust'),
+    trust: (folder) => ipcRenderer.invoke('chat:trust', folder),
     onEvent: (cb) => ipcRenderer.on('chat:event', (_e, event) => cb(event)),
   },
   onLibraryChanged: (cb) => ipcRenderer.on('library:changed', (_e, payload) => cb(payload)),
