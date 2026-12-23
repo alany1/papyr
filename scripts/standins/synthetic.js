@@ -26,7 +26,7 @@ function streamText(id, text) {
 const result = (sub = 'success', extra = {}) => OUT({ type: 'result', subtype: sub, is_error: sub !== 'success', duration_ms: 900, num_turns: 1, result: '', ...base, uuid: u(), ...extra });
 function claude() {
   IN({ request_id: 'i1', type: 'control_request', request: { subtype: 'initialize' } });
-  OUT({ type: 'control_response', response: { subtype: 'success', request_id: 'i1', response: { commands: [{ name: 'compact', description: 'Clear conversation history but keep a summary in context', argumentHint: '' }, { name: 'context', description: 'Show current context usage', argumentHint: '' }, { name: 'review', description: 'Review a pull request', argumentHint: '' }], output_style: 'default' } } });
+  OUT({ type: 'control_response', response: { subtype: 'success', request_id: 'i1', response: { commands: [{ name: 'compact', description: 'Free up context by summarizing the conversation so far', argumentHint: '<optional custom summarization instructions>' }, { name: 'context', description: 'Show current context usage', argumentHint: '' }, { name: 'review', description: 'Review a pull request', argumentHint: '' }], output_style: 'default' } } });
   IN({ type: 'user', message: { role: 'user', content: 'q1' }, parent_tool_use_id: null, session_id: '' });
   OUT({ type: 'system', subtype: 'init', cwd: W, tools: ['Read', 'Write', 'Bash'], model: 'claude-model', permissionMode: 'default', slash_commands: ['compact', 'context', 'review'], claude_code_version: '2.1.354', ...base, uuid: u() });
   OUT({ type: 'assistant', message: { id: 'msg_01', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_01', name: 'Read', input: { file_path: `${W}/paper.md` } }] }, ...base, uuid: u() });
@@ -197,6 +197,17 @@ const MAKERS = {
     OUT({ method: 'turn/completed', params: { threadId: T, turn: { id: 't9', status: 'completed', items: [], error: null } } });
   },
   // the turn's id comes late, so a stop asked for before it must wait for it
+  'codex-rejected': () => {
+    // a first message Codex refuses: the thread is never saved
+    const T = '0199a213-0000-7000-8000-000000000004';
+    codexOpen();
+    IN({ id: 3, method: 'thread/start', params: {} });
+    OUT({ id: 3, result: { thread: { id: T, cwd: W }, model: 'codex-model', approvalPolicy: 'on-request', cwd: W } });
+    IN({ id: 4, method: 'skills/list', params: {} });
+    OUT({ id: 4, result: { data: [{ cwd: W, skills: [], errors: [] }] } });
+    IN({ id: 5, method: 'turn/start', params: {} });
+    OUT({ id: 5, error: { code: -32600, message: 'turn rejected' } });
+  },
   'codex-late-turn': () => {
     const T = '0199a213-0000-7000-8000-000000000002';
     codexOpen();

@@ -134,6 +134,10 @@ async function run(win) {
   })()`);
   const press = (key, target = 'chat-input') => js(`document.getElementById('${target}').dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true, cancelable: true }))`);
   const status = () => js(`document.getElementById('term-status').textContent`);
+  // For a wait that ran out: watch up to 30 s more and say whether the
+  // launch came late or not at all. The check fails either way.
+  const lateness = async (arrived, since) => (await waitUntil(arrived, 30000)
+    ? `arrived late, ${Date.now() - since} ms after the click` : `still missing ${Date.now() - since} ms after the click`);
   const ready = () => waitFor(`document.getElementById('term-status').textContent === 'Ready'`, 8000);
   const userLines = (agent) => readLog(agent).filter((e) => e.in && e.in.type === 'user').map((e) => e.in.message.content);
   const answers = (agent) => readLog(agent).filter((e) => e.in && e.in.type === 'control_response').map((e) => e.in.response.response);
@@ -352,7 +356,7 @@ async function run(win) {
       const resumedHeadless = await waitUntil(() => starts('claude').length === 2, 10000);
       const tookMs = Date.now() - backToChat;
       check('a terminal slow to exit is ended before the headless agent starts', resumedHeadless && ptyGone(0),
-        `${tookMs} ms, terminal gone: ${ptyGone(0)}, claude starts: ${starts('claude').length}`);
+        `${tookMs} ms, terminal gone: ${ptyGone(0)}, ${resumedHeadless ? 'started' : await lateness(() => starts('claude').length === 2, backToChat)}`);
       if (lingerBefore === undefined) delete process.env.PAPYR_E2E_SHELL_EXIT_MS;
       else process.env.PAPYR_E2E_SHELL_EXIT_MS = lingerBefore;
       check('Chat resumes the terminal\'s session headless', resumedHeadless
@@ -380,11 +384,15 @@ async function run(win) {
       const realPtyStart = flipPty.start;
       let terminalLaunches = 0;
       flipPty.start = (...args) => { terminalLaunches += 1; return realPtyStart.apply(flipPty, args); };
+      const flipAt = Date.now();
       await js(`document.getElementById('view-term').click(); document.getElementById('view-chat').click();`);
-      check('Terminal then Chat at once starts no terminal and keeps the conversation', await waitUntil(() => starts('claude').length === startsBeforeFlip + 1)
-        && await ready() && terminalLaunches === 0 && ptyCmds().length === ptyBeforeFlip && resumes(starts('claude').slice(-1)[0], ownSession)
-        && await js(`document.getElementById('term-pane').classList.contains('view-chat')`),
-      `${ownSession} :: ${terminalLaunches} launched :: ${JSON.stringify(starts('claude').slice(-1)[0])}`);
+      const flipStarted = await waitUntil(() => starts('claude').length === startsBeforeFlip + 1);
+      const flipReady = flipStarted && await ready();
+      const flipInChat = await js(`document.getElementById('term-pane').classList.contains('view-chat')`);
+      check('Terminal then Chat at once starts no terminal and keeps the conversation', flipStarted && flipReady && terminalLaunches === 0
+        && ptyCmds().length === ptyBeforeFlip && resumes(starts('claude')[startsBeforeFlip], ownSession) && flipInChat,
+      `${flipStarted ? 'started' : await lateness(() => starts('claude').length === startsBeforeFlip + 1, flipAt)} :: ready ${flipReady} (${await status()}) :: chat view ${flipInChat}`
+        + ` :: ${terminalLaunches} terminal launches :: ${ownSession} :: ${JSON.stringify(starts('claude')[startsBeforeFlip] || null)}`);
       flipPty.start = realPtyStart;
 
       // New chat: a fresh conversation and an empty log.
@@ -490,6 +498,38 @@ async function run(win) {
       await waitUntil(() => starts('claude').length === 11);
       await ready();
       await js(`(() => { const box = document.getElementById('chat-input'); box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#chat-chips .chip-remove')?.click(); })()`);
+
+      // The same, with a newer draft typed while the message waits: the
+      // draft stays as it is, and the unsent message stays in the log with
+      // its own quote, marked as not sent.
+      await js(`document.getElementById('chat-new').click()`);
+      await waitUntil(() => starts('claude').length === 12);
+      await ready();
+      await say('Write a.md');
+      await waitFor(`!!document.querySelector('.approval:not(.resolved)')`);
+      await js(`window.postMessage({ type: 'papyr-quote', text: 'hidden patches', page: 1 }, '*')`);
+      await waitFor(`document.querySelectorAll('#chat-chips .chip').length === 1`);
+      const draftPid = starts('claude').slice(-1)[0].pid;
+      await js(`(() => {
+        const box = document.getElementById('chat-input');
+        box.focus();
+        box.value = 'Queued again';
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+        box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        box.value = 'Newer draft';
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+        document.getElementById('view-term').click();
+      })()`);
+      check('a waiting message never sent beside a newer draft stays in the log with its quote', await waitFor(`(() => {
+        const m = [...document.querySelectorAll('#chat-log .msg.user')].find((x) => x.textContent.includes('Queued again'));
+        return !!m && m.classList.contains('unsent') && m.textContent.includes('Not sent') && m.textContent.includes('hidden patches')
+          && document.getElementById('chat-input').value === 'Newer draft' && document.querySelectorAll('#chat-chips .chip').length === 0; })()`)
+        && !readLog('claude').some((e) => e.pid === draftPid && e.in && e.in.type === 'user' && String(e.in.message.content).includes('Queued again')),
+      await js(`document.getElementById('chat-input').value + ' :: ' + document.querySelectorAll('#chat-chips .chip').length`));
+      await js(`document.getElementById('view-chat').click()`);
+      await waitUntil(() => starts('claude').length === 13);
+      await ready();
+      await js(`(() => { const box = document.getElementById('chat-input'); box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 
       // A notebook edit request says which cell it acts on and how.
       setMode('notebook');
@@ -642,6 +682,25 @@ async function run(win) {
       await waitUntil(() => starts('codex').length === startsBeforeEmpty + 2);
       await ready();
 
+      // Nor after a first message Codex refused: the thread still has no turn.
+      setMode('rejected');
+      await js(`document.getElementById('chat-new').click()`);
+      await waitUntil(() => starts('codex').slice(-1)[0].mode === 'rejected');
+      await ready();
+      const rejectedPid = starts('codex').slice(-1)[0].pid;
+      await say('Go on');
+      await waitUntil(() => readLog('codex').some((e) => e.pid === rejectedPid && e.in && e.in.method === 'turn/start'));
+      await ready();
+      setMode('');
+      const ptyBeforeRejected = ptyCmds().length;
+      await js(`document.getElementById('view-term').click()`);
+      check('Terminal after a refused first message starts Codex fresh', await waitUntil(() => ptyCmds().length === ptyBeforeRejected + 1)
+        && /exec codex;/.test(ptyCmds()[ptyBeforeRejected]), ptyCmds()[ptyBeforeRejected]);
+      const startsBeforeBack = starts('codex').length;
+      await js(`document.getElementById('view-chat').click()`);
+      await waitUntil(() => starts('codex').length === startsBeforeBack + 1);
+      await ready();
+
       // An edit that also moves its file says where it goes.
       setMode('move');
       await js(`document.getElementById('chat-new').click()`);
@@ -704,6 +763,33 @@ async function run(win) {
       })()`, true));
       check('the workspace folder is asked about separately', !!ws && await ws.win.webContents.executeJavaScript(`!document.getElementById('chat-notice-trust').hidden`, true)
         && starts('claude', fs.realpathSync(ws.folder)).length === 0);
+      // Terminal work in that folder, then Chat: the trust prompt holds the
+      // terminal's conversation, and the yes resumes it, keeping a draft
+      // typed in the meantime.
+      const wsDir = fs.realpathSync(ws.folder);
+      const wsJs = (code) => ws.win.webContents.executeJavaScript(code, true);
+      const wsUntil = (cond) => wsJs(`(async () => {
+        for (let i = 0; i < 60 && !(${cond}); i++) await new Promise((r) => setTimeout(r, 100));
+        return ${cond}; })()`);
+      const ptyBeforeWs = ptyCmds().length;
+      await wsJs(`document.getElementById('view-term').click()`);
+      await waitUntil(() => ptyCmds().length === ptyBeforeWs + 1);
+      // what the terminal's claude leaves: its session, saved under this folder
+      const termSession = 'c3d4e5f6-0000-4000-8000-000000000009';
+      const projectDir = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', wsDir.replace(/[^a-zA-Z0-9]/g, '-'));
+      fs.mkdirSync(projectDir, { recursive: true });
+      fs.writeFileSync(path.join(projectDir, `${termSession}.jsonl`), `${JSON.stringify({
+        type: 'user', sessionId: termSession, cwd: wsDir, uuid: '11111111-0000-4000-8000-000000000001', parentUuid: null,
+        timestamp: new Date().toISOString(), message: { role: 'user', content: 'q from the terminal' },
+      })}\n`);
+      await wsJs(`document.getElementById('view-chat').click()`);
+      const wsAsked = await wsUntil(`!document.getElementById('chat-notice').hidden && document.getElementById('chat-notice').dataset.kind === 'trust'`);
+      await wsJs(`(() => { const box = document.getElementById('chat-input'); box.value = 'keep this draft'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await wsJs(`document.getElementById('chat-notice-trust').click()`);
+      check('a yes after Terminal work resumes the terminal\'s conversation', wsAsked && await waitUntil(() => starts('claude', wsDir).length === 1)
+        && resumes(starts('claude', wsDir)[0], termSession), JSON.stringify(starts('claude', wsDir)[0]));
+      check('trusting the folder keeps the draft', await wsJs(`document.getElementById('chat-input').value`) === 'keep this draft',
+        await wsJs(`document.getElementById('chat-input').value`));
       check('each kind of window remembers its own view', config.uiFor('library').assistantView === 'terminal'
         && (config.uiFor('workspace').assistantView || 'chat') === 'chat');
     } else {
@@ -723,7 +809,7 @@ async function run(win) {
       check('Chat after an untouched terminal starts a fresh thread', await waitUntil(() => starts('codex').length === 1)
         && await waitUntil(() => libraryLog('codex').some((e) => e.in && e.in.method === 'thread/start'))
         && !libraryLog('codex').some((e) => e.in && e.in.method === 'thread/resume'),
-      `${Date.now() - toChat} ms, terminal gone: ${ptyGone(0)} :: ${JSON.stringify(libraryLog('codex').map((e) => e.in && e.in.method).filter(Boolean))}`);
+      `${Date.now() - toChat} ms, terminal gone: ${ptyGone(0)}, ${starts('codex').length ? 'started' : await lateness(() => starts('codex').length === 1, toChat)} :: ${JSON.stringify(libraryLog('codex').map((e) => e.in && e.in.method).filter(Boolean))}`);
       await ready();
       check('the relaunched chat is empty', await js(`document.querySelectorAll('#chat-log .msg').length === 0`));
       check('answer font follows the serif setting', await js(`document.getElementById('chat').classList.contains('font-serif')`));
@@ -743,6 +829,24 @@ async function run(win) {
       await js(`document.getElementById('assistant-confirm-yes').click()`);
       check('a trusted folder is not asked about again after a relaunch', await waitUntil(() => starts('claude').length === 1)
         && await ready() && await js(`document.getElementById('chat-notice').hidden`), await status());
+
+      // An assistant change in Terminal restarts the terminal once the old one
+      // has exited; choosing Chat in that time wins, and no terminal starts.
+      const lingerWas = process.env.PAPYR_E2E_SHELL_EXIT_MS;
+      process.env.PAPYR_E2E_SHELL_EXIT_MS = '1500'; // read by the shell as it starts
+      await js(`document.getElementById('view-term').click()`);
+      await waitUntil(() => ptyCmds().length === 2);
+      const codexBeforeSwitch = starts('codex').length;
+      await js(`document.getElementById('assistant-switch').click()`);
+      await js(`document.getElementById('assistant-confirm-yes').click(); document.getElementById('view-chat').click();`);
+      const chatStarted = await waitUntil(() => starts('codex').length === codexBeforeSwitch + 1, 8000) && await ready();
+      const own = sessions.byContents(win.webContents);
+      const strayTerminal = await waitUntil(() => own.pty.isRunning() || ptyCmds().length > 2 || !own.chat.isRunning(), 3000);
+      check('Chat chosen while a restart waits keeps the chat and starts no terminal', chatStarted && !strayTerminal
+        && await js(`document.getElementById('term-pane').classList.contains('view-chat')`),
+      `${chatStarted} :: pty running ${own.pty.isRunning()} :: terminals ${ptyCmds().length} :: chat running ${own.chat.isRunning()}`);
+      if (lingerWas === undefined) delete process.env.PAPYR_E2E_SHELL_EXIT_MS;
+      else process.env.PAPYR_E2E_SHELL_EXIT_MS = lingerWas;
     }
   } catch (err) {
     check('chat suite ran without throwing', false, err && err.stack);
