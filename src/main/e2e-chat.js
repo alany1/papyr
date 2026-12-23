@@ -177,6 +177,9 @@ async function run(win) {
       await js(`document.getElementById('chat-notice-trust').click()`);
       check('the chat starts Claude Code headless and shows Ready', await ready(), await status());
       check('the folder is remembered as trusted', config.isTrustedFolder(libraryDir));
+      // Written at once, so a quit straight after the yes still remembers it.
+      const onDisk = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'config.json'), 'utf8')).trustedFolders || [];
+      check('the trusted folder is saved to disk at once', onDisk.includes(libraryDir), JSON.stringify(onDisk));
       check('Claude starts in the folder that was trusted', starts('claude').length === 1
         && JSON.stringify(config.get().trustedFolders) === JSON.stringify([starts('claude')[0].cwd]), JSON.stringify(config.get().trustedFolders));
       const first = starts('claude')[0];
@@ -219,6 +222,23 @@ async function run(win) {
         && userLines('claude')[0] === '"Masked autoencoders page 2" (Masked Autoencoders, p.2)\n\nWhy so much masking?',
       JSON.stringify(userLines('claude')));
       check('the chip is cleared after sending', await js(`document.querySelectorAll('#chat-chips .chip').length === 0`));
+      // A link to a paper that has since left the library opens nothing and
+      // says so, rather than reopening a file that is gone.
+      const pdfPath = path.join(lib, 'papers', 'Masked Autoencoders.pdf');
+      const movedPath = path.join(lib, 'Masked Autoencoders.pdf');
+      await js(`document.getElementById('page-prev').click()`);
+      await waitFor(`document.getElementById('page-label').textContent === '1 / 3'`);
+      fs.renameSync(pdfPath, movedPath);
+      try {
+        await js(`document.querySelector('#chat-log .msg.user .quote-source.page-link').click()`);
+        check('a page link to a paper no longer in the library opens nothing and says so', await waitFor(`(() => {
+          const link = document.querySelector('#chat-log .msg.user .quote-source.page-link');
+          return link.disabled && /no longer in the library/.test(link.title); })()`)
+          && await js(`document.getElementById('page-label').textContent`) === '1 / 3',
+        await js(`document.querySelector('#chat-log .msg.user .quote-source.page-link').title + ' :: ' + document.getElementById('page-label').textContent`));
+      } finally {
+        fs.renameSync(movedPath, pdfPath);
+      }
       check('the reply renders markdown and math', await waitFor(`(() => { const r = ${lastReply};
         return !!r && !!r.querySelector('.md .katex') && !!r.querySelector('.md strong'); })()`, 8000));
       check('text after a thinking block shows once', await waitFor(`(() => { const r = ${lastReply};
@@ -353,11 +373,16 @@ async function run(win) {
       const ownSession = sessions.byContents(win.webContents).chat.sessionId();
       const ptyBeforeFlip = ptyCmds().length;
       const startsBeforeFlip = starts('claude').length;
+      const flipPty = sessions.byContents(win.webContents).pty;
+      const realPtyStart = flipPty.start;
+      let terminalLaunches = 0;
+      flipPty.start = (...args) => { terminalLaunches += 1; return realPtyStart.apply(flipPty, args); };
       await js(`document.getElementById('view-term').click(); document.getElementById('view-chat').click();`);
       check('Terminal then Chat at once starts no terminal and keeps the conversation', await waitUntil(() => starts('claude').length === startsBeforeFlip + 1)
-        && await ready() && ptyCmds().length === ptyBeforeFlip && resumes(starts('claude').slice(-1)[0], ownSession)
+        && await ready() && terminalLaunches === 0 && ptyCmds().length === ptyBeforeFlip && resumes(starts('claude').slice(-1)[0], ownSession)
         && await js(`document.getElementById('term-pane').classList.contains('view-chat')`),
-      `${ownSession} :: ${ptyCmds().length - ptyBeforeFlip} :: ${JSON.stringify(starts('claude').slice(-1)[0])}`);
+      `${ownSession} :: ${terminalLaunches} launched :: ${JSON.stringify(starts('claude').slice(-1)[0])}`);
+      flipPty.start = realPtyStart;
 
       // New chat: a fresh conversation and an empty log.
       await js(`document.getElementById('chat-new').click()`);
