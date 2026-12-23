@@ -13,7 +13,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { app } = require('electron');
+const { app, BrowserWindow } = require('electron');
 const config = require('./config');
 const sessions = require('./sessions');
 const locate = require('./agent/locate');
@@ -31,9 +31,15 @@ process.env.CLAUDE_CONFIG_DIR = path.join(standinDir, 'claude-config');
 const foreground = [];
 app.on('did-become-active', () => foreground.push('app activated'));
 app.on('browser-window-created', (_event, win) => {
+  if (win.isVisible() || win.isFocused() || win.isFocusable?.()) {
+    foreground.push(`window ${win.id} started visible or focusable`);
+  }
   win.on('show', () => foreground.push(`window ${win.id} shown`));
   win.on('focus', () => foreground.push(`window ${win.id} focused`));
 });
+const visibleNow = (when) => {
+  for (const w of BrowserWindow.getAllWindows()) if (w.isVisible()) foreground.push(`window ${w.id} visible ${when}`);
+};
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const readLog = (agent) => {
@@ -120,6 +126,7 @@ async function run(win) {
   const capture = async (name) => {
     if (!captures) return;
     await sleep(400);
+    visibleNow(`at picture ${name}`);
     const image = await win.webContents.capturePage();
     fs.writeFileSync(path.join(captures, `${name}.png`), image.toPNG());
   };
@@ -972,6 +979,7 @@ async function run(win) {
     check('chat suite ran without throwing', false, err && err.stack);
   }
 
+  visibleNow('at the end');
   app.once('quit', () => {
     check('tests stay hidden and leave desktop focus alone', foreground.length === 0, foreground.join(', '));
     fs.writeFileSync(process.env.PAPYR_E2E, JSON.stringify(results, null, 2));

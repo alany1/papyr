@@ -32,7 +32,17 @@ if (e2e && !e2eIsolated()) {
   console.error('Run the end-to-end suite with npm test, which isolates its folders and terminal shell.');
   process.exit(2);
 }
-if (e2e && process.platform === 'darwin') app.dock.hide();
+// Test and picture runs never put a window on screen: their windows render
+// offscreen, and one that is shown all the same fails the run.
+const headless = !!e2e || !!process.env.PAPYR_SCREENSHOT;
+if (headless && process.platform === 'darwin') app.dock.hide();
+let shownWhileHeadless = 0;
+if (headless) {
+  app.on('browser-window-created', (_e, w) => w.on('show', () => {
+    shownWhileHeadless += 1;
+    console.error(`papyr: a window was shown during a ${e2e ? 'test' : 'picture'} run`);
+  }));
+}
 
 // Test isolation: point profile + library at temp dirs (see scripts/e2e.sh)
 if (process.env.PAPYR_USER_DATA) {
@@ -140,12 +150,12 @@ function openExternal(url) {
 // document, assistant) over config.workspacePath. Each has its own assistant
 // process, watcher and on-screen state, kept in its session.
 function createWindow(kind, folder) {
-  if (!e2e && process.platform === 'darwin') {
+  if (!headless && process.platform === 'darwin') {
     app.dock.setIcon(path.join(__dirname, '..', '..', 'assets', 'icon.png'));
   }
   const win = new BrowserWindow({
-    show: !e2e,
-    focusable: !e2e,
+    show: !headless,
+    focusable: !headless,
     width: 1600,
     height: 1000,
     title: kind === 'workspace' ? `Papyr — ${path.basename(folder)}` : 'Papyr',
@@ -157,8 +167,8 @@ function createWindow(kind, folder) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      // The PDF text layer needs composited frames after zoom, even in hidden tests.
-      offscreen: !!e2e,
+      // The PDF text layer needs composited frames after zoom, even in hidden runs.
+      offscreen: headless,
       // Keep terminal output and note autosaves flowing when the window is occluded
       backgroundThrottling: false,
     },
@@ -259,15 +269,11 @@ function createWindow(kind, folder) {
             console.log('PAPYR_FRAME_JS: no viewer frame');
           }
         }
-        // An occluded window may never composite out-of-process frames (the PDF
-        // viewer), leaving them blank in captures; bring the window to the front
-        // so the capture reflects what a visible window shows.
-        win.moveTop();
-        app.focus({ steal: true });
         await new Promise((r) => setTimeout(r, 1000));
         const image = await win.webContents.capturePage();
         fs.writeFileSync(path.resolve(process.env.PAPYR_SCREENSHOT), image.toPNG());
-        app.quit(); // graceful: every window flushes on close
+        if (shownWhileHeadless || BrowserWindow.getAllWindows().some((w) => w.isVisible())) app.exit(3);
+        else app.quit(); // graceful: every window flushes on close
       }, Number(process.env.PAPYR_SCREENSHOT_DELAY_MS) || 3000);
     });
   }
@@ -277,7 +283,7 @@ function createWindow(kind, folder) {
 function focusOrOpen(kind) {
   const s = sessions.byKind(kind);
   if (s) {
-    if (!e2e) {
+    if (!headless) {
       s.win.show();
       s.win.focus();
     }

@@ -183,7 +183,8 @@ app picks the new file up through its watcher.
 ## Development
 
 - No bundler: plain scripts; xterm.js is loaded from `node_modules` via script tags.
-- `PAPYR_SCREENSHOT=out.png npm start` — captures the window after load and exits.
+- `PAPYR_SCREENSHOT=out.png npm start` — captures the window after load and exits. The window
+  renders offscreen and never appears; the run exits with status 3 if a window was shown.
 - `npm test` — runs the automated E2E suite against throwaway config + library dirs
   and a stand-in terminal shell (safe while a real Papyr instance is running); exits
   nonzero on failure. A `PAPYR_E2E` launch is refused unless its config, library and
