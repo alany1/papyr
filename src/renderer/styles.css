@@ -5,24 +5,24 @@
 :root {
   --w-sidebar: 276px;
 
-  --top: #f8faf8;
-  --tray: #e9edea;
+  --top: #f9f9f9;
+  --tray: #ececec;
   --writing: #fffefa;
-  --cli: #f2f6f3;
-  --ink: #1d2725;
-  --mid: #57655f;
-  --faint: #87948e;
-  --line: #d7ddd9;
-  --sel: #dceee6;
-  --hover: #e8f0ec;
-  --accent: #146452;
+  --cli: #f5f5f5;
+  --ink: #242424;
+  --mid: #616161;
+  --faint: #909090;
+  --line: #dbdbdb;
+  --sel: #dfece2;
+  --hover: #eeeeee;
+  --accent: #3c6248;
   --on-accent: #fffefa;
   --warn-bg: #fbf0d2;
   --warn-fg: #5f4300;
   --danger: #a3372b;
-  --page-shadow: 0 1px 3px rgba(25, 46, 36, 0.16), 0 0 0 1px rgba(35, 61, 48, 0.08);
-  --overlay-shadow: 0 8px 30px rgba(18, 39, 30, 0.15), 0 0 0 1px var(--line);
-  --scrim: rgba(29, 39, 37, 0.32);
+  --page-shadow: 0 1px 3px rgba(0, 0, 0, 0.16), 0 0 0 1px rgba(0, 0, 0, 0.08);
+  --overlay-shadow: 0 8px 30px rgba(0, 0, 0, 0.15), 0 0 0 1px var(--line);
+  --scrim: rgba(0, 0, 0, 0.32);
 
   --font-ui: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", sans-serif;
   --font-serif: Georgia, "Times New Roman", serif;
@@ -32,18 +32,18 @@
 }
 
 :root.theme-dark {
-  --top: #1b2220;
-  --tray: #121816;
-  --writing: #202826;
-  --cli: #19211f;
-  --ink: #e9eeeb;
-  --mid: #b0bfb9;
-  --faint: #859990;
-  --line: #3a4743;
-  --sel: #25463c;
-  --hover: #22302c;
-  --accent: #8ad6b9;
-  --on-accent: #121816;
+  --top: #202020;
+  --tray: #121212;
+  --writing: #262626;
+  --cli: #1f1f1f;
+  --ink: #ececec;
+  --mid: #bbbbbb;
+  --faint: #939393;
+  --line: #444444;
+  --sel: #2d3b30;
+  --hover: #2c2c2c;
+  --accent: #8fb89a;
+  --on-accent: #121212;
   --warn-bg: #3a3116;
   --warn-fg: #f1d27a;
   --danger: #f09a8e;
@@ -310,7 +310,7 @@ body.drawer-overlay #sidebar {
   left: 0;
   width: 276px;
   z-index: 50;
-  box-shadow: 8px 0 24px rgba(20, 36, 26, 0.14);
+  box-shadow: 8px 0 24px rgba(0, 0, 0, 0.14);
 }
 body.drawer-overlay #sidebar-divider { display: none; }
 
