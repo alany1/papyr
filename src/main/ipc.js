@@ -339,19 +339,36 @@ function register(h) {
 
   ipcMain.handle('pty:start', (e, size) => {
     const s = S(e);
+    const handoff = Boolean(size && size.handoff);
     s.chat.stop();
+    // A terminal started fresh (launch, Restart) ends the chat's conversation
+    // at once, as New chat does.
+    if (!handoff) {
+      s.chat.forget();
+      s.held = null;
+    }
     return exclusive(s, async (current) => {
-      // The session the chat last reported, chosen after any earlier step;
-      // else the one its last start was handed and had not yet taken. A
-      // terminal lookup it had not made yet keeps its start time, so the
-      // earlier terminal's work still counts on the way back.
-      const sid = s.chat.sessionId();
-      const held = size && size.handoff && !sid ? s.held : null;
-      const lookup = held && typeof held === 'object' ? held : null;
-      const resume = size && size.handoff ? sid || (lookup ? lookup.fallback : held) : null;
+      let resume = null;
+      let since = Date.now();
+      if (handoff && s.lastView === 'terminal') {
+        // No chat took over from the last terminal (a quick reversal): its
+        // conversation goes on, and its work keeps counting from its start.
+        resume = s.terminalResumed || null;
+        since = s.terminalSince;
+      } else if (handoff) {
+        // The session the chat last reported, chosen after any earlier step;
+        // else the one its last start was handed and had not yet taken. A
+        // terminal lookup it had not made yet keeps its start time, so the
+        // earlier terminal's work still counts on the way back.
+        const sid = s.chat.sessionId();
+        const held = sid ? null : s.held;
+        const lookup = held && typeof held === 'object' ? held : null;
+        resume = sid || (lookup ? lookup.fallback : held);
+        if (lookup) since = lookup.since;
+      }
       await s.chat.stop();
       if (!current()) return { ok: false, superseded: true };
-      s.terminalSince = lookup ? lookup.since : Date.now();
+      s.terminalSince = since;
       s.terminalResumed = resume;
       s.lastView = 'terminal';
       return s.pty.start({
