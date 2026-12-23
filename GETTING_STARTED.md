@@ -85,6 +85,7 @@ installing, press **+** (New chat) in its header to retry.
   **Esc** stops a reply. When the agent asks to run a command or edit a file,
   the chat shows the request with the agent's own choices. Type **/** for the
   agent's commands; ones that need its own interface open the terminal.
+  **/resume** lists this folder's earlier conversations to go on with.
 - The **keyboard button at the right of the top bar** lists all shortcuts and lets you rebind
   them (click a shortcut, press the new keys). Handy one: **⇧⌘T** folds or
   expands every group in the paper list at once.

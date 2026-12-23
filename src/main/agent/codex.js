@@ -83,6 +83,10 @@ function offeredChoices(params) {
   return offered.length ? offered : CHOICES;
 }
 
+// Which of a folder's threads thread/list returns: without the kinds named it
+// leaves out appServer, the ones held in this chat.
+const LISTED = { sortKey: 'updated_at', sourceKinds: ['cli', 'vscode', 'exec', 'appServer'] };
+
 function create({ bin, env, cwd, resume, emit }) {
   let proc = null;
   let closed = false; // stop() was called
@@ -356,14 +360,25 @@ function create({ bin, env, cwd, resume, emit }) {
   // changed after `since` (the terminal worked on it), else `fallback`.
   async function resumeId(r) {
     if (!r || typeof r === 'string') return r || null;
-    const res = await request('thread/list', {
-      cwd, limit: 1, sortKey: 'updated_at', sourceKinds: ['cli', 'vscode', 'exec', 'appServer'],
-    }).catch(() => null);
+    const res = await request('thread/list', { cwd, limit: 1, ...LISTED }).catch(() => null);
     const newest = res?.data?.[0];
     // updatedAt is whole seconds, rounded down: a thread saved in the same
     // second the terminal opened is taken as older, never as its work.
     if (newest && newest.updatedAt * 1000 > r.since) return newest.id;
     return r.fallback || null;
+  }
+
+  // Every thread saved for this folder, newest first, a page at a time. An
+  // empty modelProviders means all of them; left out, only the current one's.
+  async function saved() {
+    const list = [];
+    let cursor = null;
+    do {
+      const page = await request('thread/list', { cwd, cursor, limit: 100, modelProviders: [], ...LISTED });
+      list.push(...page.data.map((t) => ({ id: t.id, title: t.name || t.preview, at: t.updatedAt * 1000 })));
+      cursor = page.nextCursor;
+    } while (cursor);
+    return list;
   }
 
   async function start() {
@@ -493,7 +508,7 @@ function create({ bin, env, cwd, resume, emit }) {
     return exited;
   }
 
-  return { start, send, answer, interrupt, stop, sessionId: () => (resumable && threadId) || wanted, isBusy: () => busy };
+  return { start, saved, send, answer, interrupt, stop, sessionId: () => (resumable && threadId) || wanted, isBusy: () => busy };
 }
 
 module.exports = { create, CHOICES };

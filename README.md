@@ -158,9 +158,11 @@ into the editor live, and never clobber unsaved typing (you get a Reload / Keep 
   lists the agent's commands; those that need its own interface are listed under "Opens
   the terminal". + starts a new chat; each launch starts a fresh one. If the program is
   missing or signed out, the chat says so and offers to open the terminal.
-- **/resume** in the chat opens the terminal on the agent's own list of earlier
-  conversations; pick one there and **Chat** goes on with it. Claude Code leaves
-  conversations held only in the chat out of its list. Codex runs in the terminal without
+- **/resume** in the chat lists every saved conversation in the open folder, newest first,
+  those started in the terminal and those held only in the chat; pick one with ↑ ↓ ↩ or a
+  click and the chat goes on with it, its earlier messages shown. `/resume` typed in the
+  terminal opens the agent's own list, with its search; Claude Code leaves conversations
+  held only in the chat out of that one. Codex runs in the terminal without
   its shared background server (`--no-daemon`, where the installed version has it), which
   would otherwise keep a conversation locked for a minute after the terminal closes.
 - Claude Code loads a folder's own settings, hooks and MCP servers as soon as it starts,
