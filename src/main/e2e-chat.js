@@ -347,13 +347,16 @@ async function run(win) {
 
       // Back to the chat: the conversation the terminal had, and a follow-up
       // gets a reply of its own below the earlier ones.
+      const backToChat = Date.now();
       await js(`document.getElementById('view-chat').click()`);
       const resumedHeadless = await waitUntil(() => starts('claude').length === 2, 10000);
-      check('a terminal slow to exit is ended before the headless agent starts', resumedHeadless && ptyGone(0));
+      const tookMs = Date.now() - backToChat;
+      check('a terminal slow to exit is ended before the headless agent starts', resumedHeadless && ptyGone(0),
+        `${tookMs} ms, terminal gone: ${ptyGone(0)}, claude starts: ${starts('claude').length}`);
       if (lingerBefore === undefined) delete process.env.PAPYR_E2E_SHELL_EXIT_MS;
       else process.env.PAPYR_E2E_SHELL_EXIT_MS = lingerBefore;
       check('Chat resumes the terminal\'s session headless', resumedHeadless
-        && resumes(starts('claude')[1], session), JSON.stringify(starts('claude')[1]));
+        && resumes(starts('claude')[1], session), `${tookMs} ms :: ${JSON.stringify(starts('claude')[1])}`);
       check('the earlier replies stay, marked where the terminal took over', await waitFor(`(() => {
         const d = [...document.querySelectorAll('#chat-log .chat-divider')].map((x) => x.textContent);
         return d.includes('Continued from the terminal'); })()`)
@@ -715,10 +718,12 @@ async function run(win) {
         for (let i = 0; i < 60 && !document.getElementById('term-pane').classList.contains('view-chat'); i++) await new Promise((r) => setTimeout(r, 100));
         return document.getElementById('term-pane').classList.contains('view-chat');
       })()`, true));
+      const toChat = Date.now();
       await js(`document.getElementById('view-chat').click()`);
       check('Chat after an untouched terminal starts a fresh thread', await waitUntil(() => starts('codex').length === 1)
         && await waitUntil(() => libraryLog('codex').some((e) => e.in && e.in.method === 'thread/start'))
-        && !libraryLog('codex').some((e) => e.in && e.in.method === 'thread/resume'), JSON.stringify(libraryLog('codex').map((e) => e.in && e.in.method).filter(Boolean)));
+        && !libraryLog('codex').some((e) => e.in && e.in.method === 'thread/resume'),
+      `${Date.now() - toChat} ms, terminal gone: ${ptyGone(0)} :: ${JSON.stringify(libraryLog('codex').map((e) => e.in && e.in.method).filter(Boolean))}`);
       await ready();
       check('the relaunched chat is empty', await js(`document.querySelectorAll('#chat-log .msg').length === 0`));
       check('answer font follows the serif setting', await js(`document.getElementById('chat').classList.contains('font-serif')`));
