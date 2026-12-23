@@ -46,9 +46,14 @@ installing, press **+** (New chat) in its header to retry.
   offers **Open terminal**: the CLI's **login flow appears right in the
   assistant pane** (it opens a browser to authenticate). One-time; then press
   **Chat** to come back.
-- The first time Claude Code starts in your library the chat asks whether you
-  **trust this folder** — say yes; the folder is your own library. Papyr
-  remembers the answer. (The terminal asks the same in its own words.)
+- The first time Claude Code starts in a folder, the chat shows the folder's
+  full path and asks whether you **trust this folder**, because Claude Code
+  runs that folder's own startup hooks and MCP servers before it asks you
+  anything. Trust a folder you made yourself, such as your library, or one
+  whose `.claude` settings you have read; otherwise use the terminal, which
+  asks in Claude Code's own words. Papyr remembers each folder you trust, so
+  it asks once per folder, also after a relaunch; a workspace folder is asked
+  about on its own.
 - Papyr creates its library at `~/Papyr` automatically (`papers/` and
   `notes/`). You can move it later with the folder button at the bottom of the
   Library.
@@ -92,9 +97,10 @@ installing, press **+** (New chat) in its header to retry.
 
 ## If something looks stuck
 
-- *"Claude Code is not installed"* in the chat → do step 2, then press **+**
-  (New chat). In the terminal the same thing reads *"claude CLI not found on
-  PATH"*; press any key there to retry.
+- *"Claude Code is not installed, or Papyr cannot find it on your PATH"* in the
+  chat → do step 2, then press **+** (New chat). In the terminal the same
+  thing reads *"papyr: claude CLI not found on PATH."*; press any key there to
+  retry.
 - *"Stopped"* or *"Exited"* in the assistant pane's header → press **Restart**
   there to start the session again (in the terminal, any key does it too).
 - The assistant name in the assistant pane's header switches to the other CLI;

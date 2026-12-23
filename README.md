@@ -105,22 +105,25 @@ into the editor live, and never clobber unsaved typing (you get a Reload / Keep 
 - The library location is stored in `~/Library/Application Support/papyr/config.json`
   (`…/Papyr/config.json` for the packaged app); change it from the folder button at the
   bottom of the Library (the assistant restarts in the new folder).
+- **The assistant pane** shows the agent as a chat by default; its **Terminal** view runs
+  the agent's own terminal program on the same conversation. The View menu and the pane's
+  Show button still name the whole pane "Terminal".
 - **Layouts:** the library starts stacked — the paper on the left, the note over the
-  terminal on the right. **View → Three-Column Layout** puts paper, note and terminal side
+  assistant on the right. **View → Three-Column Layout** puts paper, note and assistant side
   by side; **View → Stacked Layout** goes back. In a window narrower than 1180 px the
   columns stack for the moment (the saved layout is kept) and the Library opens over the
   paper instead of pushing it aside; Esc or choosing a paper closes it.
-- **Rearrange panes** by dragging the note's or terminal's header, or the paper by the
+- **Rearrange panes** by dragging the note's or assistant's header, or the paper by the
   grip in its top-left corner: drop on another pane's left/right edge to make a new
   column, or on its top/bottom half to stack them vertically in one column. Dividers
   resize columns and stacked panes; dragging the paper's edge in three columns splits the
-  rest evenly between note and terminal (the divider between those two sets a custom split). The – button hides a pane (View → Show or
+  rest evenly between note and assistant (the divider between those two sets a custom split). The – button hides a pane (View → Show or
   Hide Paper / Note / Terminal does the same for any pane); a "Show …" button in the top
   bar brings it back to the same place and size. Expand in the note header shows the note
   alone for a while.
 - **Keyboard:** Tab and Shift+Tab move between controls as usual whenever a button, field,
   list row, the note editor, a link in the paper or a divider has focus; elsewhere they show
-  or hide the terminal and the Library. A
+  or hide the assistant and the Library. A
   focused divider moves with the arrow keys (the new size is saved).
 - Layout, sidebar visibility/width, note mode, theme, and last-opened paper persist
   across launches (stored in config.json, not localStorage — Chromium's DOMStorage only
@@ -157,8 +160,14 @@ into the editor live, and never clobber unsaved typing (you get a Reload / Keep 
   missing or signed out, the chat says so and offers to open the terminal.
 - Claude Code loads a folder's own settings, hooks and MCP servers as soon as it starts,
   before it asks anything, so the chat asks once per folder before it starts Claude there
-  ("Trust this folder"). Trusted folders are remembered across launches in config.json
-  (`trustedFolders`, by real path); the terminal keeps Claude's own trust prompt.
+  ("Trust this folder", with the folder's real path). The answer counts only for the
+  folder it names. Trusted folders are remembered across launches in config.json
+  (`trustedFolders`, by real path); the terminal keeps Claude's own trust prompt. Codex is
+  started in the folder and applies its own folder rules there, as in the terminal.
+- A message sent while a reply runs waits for that reply to stop; if the chat stops first
+  (a switch to the terminal, for example), the message comes back to the message box with
+  its quotes. A slash command always goes first; quotes go with it only for a command that
+  takes words, and otherwise stay as chips.
 - Each kind of window remembers its last view (`ui.assistantView` /
   `workspaceUi.assistantView`: `chat` or `terminal`). Two optional config keys set how the
   chat draws replies: `agentView.toolActivity` (`one-line-per-reply`, the default, or
@@ -182,6 +191,6 @@ app picks the new file up through its watcher.
   `scripts/standins/fixtures`, so no test signs in or calls a model. The fixtures are
   written by `node scripts/standins/synthetic.js`, except `claude-recorded` and
   `codex-recorded`, which `scripts/standins/record.js` recorded from the real programs in an
-  empty folder (it keeps only what the replay reads, with synthetic ids and no local paths,
-  for reading before it is kept).
+  empty folder (it keeps only what the replay reads, with no usage, timings or tool output,
+  synthetic ids and no local paths, for reading before it is kept).
 - If node-pty complains about `NODE_MODULE_VERSION`, run `npm run rebuild`.
