@@ -381,11 +381,25 @@ app.whenReady().then(() => {
   protocol.handle('papyr', handlePapyrRequest);
   ipc.register({ openWorkspace, chooseWorkspace: chooseWorkspaceFolder, onThemeChanged: broadcastTheme });
   buildMenu();
-  createWindow('library', config.get().libraryPath);
   const cfg = config.get();
-  if (cfg.workspaceOpen && cfg.workspacePath && fs.existsSync(cfg.workspacePath)) {
-    createWindow('workspace', cfg.workspacePath);
+  const workspaceAvailable = !!(cfg.workspaceOpen && cfg.workspacePath && fs.existsSync(cfg.workspacePath));
+  // A picture run whose target window never opens would wait forever with no
+  // window and no Dock icon, so refuse it before any window exists.
+  if (process.env.PAPYR_SCREENSHOT && !e2e) {
+    const target = process.env.PAPYR_SCREENSHOT_KIND || 'library';
+    const problem = !['library', 'workspace'].includes(target)
+      ? `PAPYR_SCREENSHOT_KIND must be library or workspace, not "${target}"`
+      : target === 'workspace' && !workspaceAvailable
+        ? 'PAPYR_SCREENSHOT_KIND=workspace needs an open workspace whose folder exists'
+        : null;
+    if (problem) {
+      console.error(`papyr: ${problem}`);
+      app.exit(2);
+      return;
+    }
   }
+  createWindow('library', cfg.libraryPath);
+  if (workspaceAvailable) createWindow('workspace', cfg.workspacePath);
 });
 
 app.on('window-all-closed', () => {
