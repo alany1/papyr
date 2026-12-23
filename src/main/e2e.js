@@ -615,7 +615,13 @@ async function run(win) {
     const cfgOnDisk = () => JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'config.json'), 'utf8'));
     const frameDark = () => viewerFrame()?.executeJavaScript(`document.documentElement.classList.contains('papyr-dark')`);
     check('no separate PDF dark control', await js(`!document.getElementById('pdf-dark')`));
+    // xterm paints its text in the theme's foreground (term.js), the panels in --ink
+    // (styles.css); the two palettes are written separately, so they must agree.
+    const termInk = () => js(`getComputedStyle(document.querySelector('#term .xterm-rows')).color`);
+    const cssInk = () => js(`(() => { const p = document.createElement('i'); p.style.color = 'var(--ink)';
+      document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; })()`);
     const startTheme = await js(`document.documentElement.classList.contains('theme-dark') ? 'dark' : 'light'`);
+    const [startInk, startCssInk] = [await termInk(), await cssInk()];
     await js(`document.getElementById('theme-toggle').click()`);
     const darkNow = startTheme === 'light';
     await sleep(300);
@@ -630,9 +636,9 @@ async function run(win) {
       check('theme reaches the workspace window', await wsForTheme.win.webContents.executeJavaScript(
         `document.documentElement.classList.contains('theme-dark')`) === darkNow);
     }
-    // xterm paints its text in the theme's foreground; the pane background alone is CSS
-    const termInk = () => js(`getComputedStyle(document.querySelector('#term .xterm-rows')).color`);
-    check('terminal text follows the theme', (await termInk()) === (darkNow ? 'rgb(233, 238, 235)' : 'rgb(29, 39, 37)'), await termInk());
+    const [tInk, pInk] = [await termInk(), await cssInk()];
+    check('terminal text follows the theme', startInk === startCssInk && tInk === pInk && tInk !== startInk,
+      JSON.stringify({ startInk, startCssInk, tInk, pInk }));
     await js(`document.getElementById('theme-toggle').click()`);
     await sleep(300);
     check('theme button switches back', (await js(`document.documentElement.classList.contains('theme-dark')`)) === !darkNow &&

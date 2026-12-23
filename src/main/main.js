@@ -47,7 +47,7 @@ let quitting = false;
 
 // Window backgrounds behind the renderer, matching the top bar of each theme
 // (styles.css --top), so a resize or a new window never flashes the other one.
-const WINDOW_BG = { light: '#f8faf8', dark: '#1b2220' };
+const WINDOW_BG = { light: '#f9f9f9', dark: '#202020' };
 
 function broadcastTheme(theme) {
   for (const s of sessions.all()) {
