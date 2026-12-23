@@ -48,10 +48,17 @@ function pushState(s) {
 // reload, or a switch made in the other window, never changes it underneath.
 // Stop this window's assistant, terminal or chat, and drop any start still
 // waiting its turn (see exclusive below).
+// A new folder or assistant (or a closing window) also ends the conversation:
+// nothing from it is handed on to the next start.
 function stopAssistant(s) {
   s.viewSeq = (s.viewSeq || 0) + 1;
   s.pty.kill();
   s.chat.stop();
+  s.chat.forget();
+  s.lastView = null;
+  s.terminalSince = 0;
+  s.terminalResumed = null;
+  s.awaitingTrust = null;
 }
 
 function commandOf(s) {
@@ -356,6 +363,8 @@ function register(h) {
   // newest session if the terminal touched one, else the session it was
   // handed; an older conversation in the folder is never revived. Otherwise
   // the chat starts fresh, or ('last') picks up the session it just had.
+  // 'trusted' retries the start the trust prompt held, with the session it
+  // was about to resume.
   ipcMain.handle('chat:start', (e, opts) => {
     const s = S(e);
     const want = opts && opts.resume;
@@ -365,16 +374,18 @@ function register(h) {
       // 'latest' when the terminal never got to start (a quick reversal) is
       // the chat's own session again.
       const fromTerminal = want === 'latest' && s.lastView === 'terminal';
-      const resume = fromTerminal
-        ? { since: s.terminalSince, fallback: s.terminalResumed || null }
-        : want === 'latest' || want === 'last' ? s.chat.sessionId() : null;
+      const resume = want === 'trusted' ? s.awaitingTrust
+        : fromTerminal ? { since: s.terminalSince, fallback: s.terminalResumed || null }
+          : want === 'latest' || want === 'last' ? s.chat.sessionId() : null;
       await Promise.all([s.pty.kill(), s.chat.stop()]);
       if (!current()) return { ok: false, superseded: true };
       // One resolved path is both the folder Claude would trust and the one
       // it starts in, and the one the trust prompt names.
       const cwd = config.folderKey(s.folder);
       s.lastView = 'chat';
-      return s.chat.start({ assistant: commandOf(s), cwd, resume, trusted: config.isTrustedFolder(cwd) });
+      const r = await s.chat.start({ assistant: commandOf(s), cwd, resume, trusted: config.isTrustedFolder(cwd) });
+      s.awaitingTrust = r && r.needsTrust ? resume : null;
+      return r;
     });
   });
 

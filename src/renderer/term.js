@@ -125,18 +125,25 @@ const TermPane = (() => {
     }
   }
 
+  // Each view change or restart outdates any restart still waiting on the
+  // old terminal to exit.
+  let viewOp = 0;
+
   // Kill any running session and start a fresh one (after a library change,
   // an assistant switch, or the terminal's Restart). Either view starts a
   // new conversation, so the chat's log, quotes and draft go too.
   async function restart() {
+    const op = ++viewOp;
     restartArmed = false;
     running = false;
+    pendingCommand = null;
     if (view === 'chat') {
       await ChatPane.start();
       return;
     }
     ChatPane.reset();
     await window.papyr.term.kill?.();
+    if (op !== viewOp) return; // the reader moved on while the old one exited
     term.reset();
     await start();
   }
@@ -155,6 +162,7 @@ const TermPane = (() => {
   // terminal last worked on. The view is remembered for this kind of window.
   async function setView(next, { command = null } = {}) {
     if (next === view) return;
+    viewOp += 1;
     view = next;
     applyView();
     window.papyr.setUi({ assistantView: view });

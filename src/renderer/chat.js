@@ -607,9 +607,7 @@ const ChatPane = (() => {
 
   // resume: null for a fresh conversation (the log is cleared), 'latest' when
   // coming back from the terminal, 'last' to restart the same session.
-  let lastResume = null;
   async function start({ resume = null } = {}) {
-    lastResume = resume;
     commands = [];
     if (!resume) {
       reset();
@@ -665,7 +663,10 @@ const ChatPane = (() => {
     $('chat-notice-trust').addEventListener('click', async () => {
       const r = await window.papyr.chat.trust(trustFolder);
       if (!r || !r.ok) return; // the window has moved to another folder, which starts on its own
-      await start({ resume: lastResume });
+      // the same start the prompt held: the draft, quotes and log stay
+      clearNotice();
+      setState('starting');
+      await window.papyr.chat.start({ resume: 'trusted' });
       input().focus();
     });
     chat.addEventListener('keydown', (e) => {

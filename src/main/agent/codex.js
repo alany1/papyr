@@ -333,8 +333,9 @@ function create({ bin, env, cwd, resume, emit }) {
       cwd, limit: 1, sortKey: 'updated_at', sourceKinds: ['cli', 'vscode', 'exec', 'appServer'],
     }).catch(() => null);
     const newest = res?.data?.[0];
-    // updatedAt is whole seconds
-    if (newest && (newest.updatedAt + 1) * 1000 > r.since) return newest.id;
+    // updatedAt is whole seconds, rounded down: a thread saved in the same
+    // second the terminal opened is taken as older, never as its work.
+    if (newest && newest.updatedAt * 1000 > r.since) return newest.id;
     return r.fallback || null;
   }
 
@@ -404,10 +405,6 @@ function create({ bin, env, cwd, resume, emit }) {
   function send(text, opts = {}) {
     if (dead || !threadId) return false;
     declineAll('superseded');
-    if (!resumable) {
-      resumable = true;
-      emit({ type: 'session', id: threadId });
-    }
     turn += 1;
     busy = true;
     turnId = null;
@@ -419,6 +416,11 @@ function create({ bin, env, cwd, resume, emit }) {
       : request('turn/start', { threadId, input: inputFor(text, opts.skillPath) });
     started
       .then((r) => {
+        // Codex keeps a thread only once a turn on it is accepted.
+        if (!resumable && !dead) {
+          resumable = true;
+          emit({ type: 'session', id: threadId });
+        }
         if (r?.turn?.id && !turnId) turnId = r.turn.id;
         if (stopWanted && turnId) sendInterrupt();
       })

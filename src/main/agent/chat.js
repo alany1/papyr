@@ -134,6 +134,7 @@ function create(send) {
     interrupt: () => (driver ? driver.interrupt() : null),
     isRunning: () => driver !== null,
     sessionId: () => (driver && driver.sessionId()) || lastSession,
+    forget() { lastSession = null; },
   };
 }
 
