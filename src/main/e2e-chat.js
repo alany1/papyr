@@ -825,21 +825,28 @@ async function run(win) {
 
       // The library folder was trusted in the first launch: Claude starts
       // there without asking again.
+      const codexThread = sessions.byContents(win.webContents).chat.sessionId();
       await js(`document.getElementById('assistant-switch').click()`);
       await js(`document.getElementById('assistant-confirm-yes').click()`);
       check('a trusted folder is not asked about again after a relaunch', await waitUntil(() => starts('claude').length === 1)
         && await ready() && await js(`document.getElementById('chat-notice').hidden`), await status());
+      // Restart in Chat tries the last conversation again, which after an
+      // assistant change is never the other assistant's.
+      await js(`document.getElementById('term-restart').click()`);
+      const restartedClaude = await waitUntil(() => starts('claude').length === 2) && starts('claude')[1];
+      check('Restart after an assistant change never resumes the other assistant\'s conversation', Boolean(codexThread) && Boolean(restartedClaude)
+        && !resumes(restartedClaude, codexThread), `${codexThread} :: ${JSON.stringify(restartedClaude)}`);
+      await ready();
 
-      // An assistant change in Terminal restarts the terminal once the old one
-      // has exited; choosing Chat in that time wins, and no terminal starts.
+      // Restart in Terminal starts a new terminal once the old one has
+      // exited; choosing Chat in that time wins, and no terminal starts.
       const lingerWas = process.env.PAPYR_E2E_SHELL_EXIT_MS;
       process.env.PAPYR_E2E_SHELL_EXIT_MS = '1500'; // read by the shell as it starts
       await js(`document.getElementById('view-term').click()`);
       await waitUntil(() => ptyCmds().length === 2);
-      const codexBeforeSwitch = starts('codex').length;
-      await js(`document.getElementById('assistant-switch').click()`);
-      await js(`document.getElementById('assistant-confirm-yes').click(); document.getElementById('view-chat').click();`);
-      const chatStarted = await waitUntil(() => starts('codex').length === codexBeforeSwitch + 1, 8000) && await ready();
+      const claudeBeforeRestart = starts('claude').length;
+      await js(`document.getElementById('term-restart').click(); document.getElementById('view-chat').click();`);
+      const chatStarted = await waitUntil(() => starts('claude').length === claudeBeforeRestart + 1, 8000) && await ready();
       const own = sessions.byContents(win.webContents);
       const strayTerminal = await waitUntil(() => own.pty.isRunning() || ptyCmds().length > 2 || !own.chat.isRunning(), 3000);
       check('Chat chosen while a restart waits keeps the chat and starts no terminal', chatStarted && !strayTerminal
