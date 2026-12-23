@@ -3,10 +3,15 @@
 // 'chat:event' channel:
 //
 //   status          { state: 'starting' | 'ready' | 'busy' | 'stopped' }
-//   session         { id }                  the agent's own session or thread id
+//   session         { id, resumed? }        the agent's own session or thread id;
+//                     resumed when the chat goes on with a saved conversation
+//   history         { turns: [{ id, text, note?, events, ok, interrupted, error }] }
+//                     that conversation as saved, before 'ready'; events are
+//                     its text and tool events, turns null when unreadable
 //   info            { model, permissionMode, version }
 //   commands        { commands: [{ name, description, hint }] }
-//   turn-start      { turn }
+//   turn-start      { turn, id? }
+//   turn-id         { turn, id }            the id the turn is saved under, as in history
 //   text-delta      { turn, key, text }     streamed piece of one text block
 //   text            { turn, key, text }     that block whole, replacing its pieces
 //   tool            { turn, id, name?, detail?, status: running | done | failed | denied }

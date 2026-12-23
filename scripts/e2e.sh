@@ -19,9 +19,10 @@ OUT=${1:-/tmp/papyr-e2e-results.json}
 CUD=$(mktemp -d)
 CLIB=$(mktemp -d)
 CWS=$(mktemp -d)
+HUD=$(mktemp -d)
 AGENTS=$(mktemp -d)
 printf '# Notes\n' > "$CWS/notes.md"
-trap 'rm -rf "$UD" "$LIB" "$WS" "$CUD" "$CLIB" "$CWS" "$AGENTS"' EXIT
+trap 'rm -rf "$UD" "$LIB" "$WS" "$CUD" "$CLIB" "$CWS" "$HUD" "$AGENTS"' EXIT
 
 SHELL="$(cd "$(dirname "$0")" && pwd)/e2e-shell.sh" PAPYR_E2E_PTY_LOG="$UD/pty.log" PAPYR_E2E_SEEDED_DARK=1 PAPYR_USER_DATA="$UD" PAPYR_LIBRARY="$LIB" PAPYR_WORKSPACE="$WS" PAPYR_E2E="$OUT" npx electron .
 code=$?
@@ -39,10 +40,10 @@ summary "$OUT" main
 # remembered, with the chat set to list every step in the serif face.
 chat() {
   SHELL="$(cd "$(dirname "$0")" && pwd)/e2e-shell.sh" PAPYR_E2E_SHELL_EXIT_MS=500 PAPYR_E2E_PTY_LOG="$AGENTS/pty-$1.log" PAPYR_STANDIN_DIR="$AGENTS/$1" \
-    PAPYR_USER_DATA="$CUD" PAPYR_LIBRARY="$CLIB" PAPYR_WORKSPACE="$CWS" PAPYR_E2E="$OUT.chat-$1.json" \
+    PAPYR_USER_DATA="${2:-$CUD}" PAPYR_LIBRARY="$CLIB" PAPYR_WORKSPACE="$CWS" PAPYR_E2E="$OUT.chat-$1.json" \
     PAPYR_E2E_SUITE=chat PAPYR_E2E_CHAT_PHASE="$1" npx electron .
 }
-mkdir -p "$AGENTS/first" "$AGENTS/second"
+mkdir -p "$AGENTS/first" "$AGENTS/second" "$AGENTS/history"
 chat first
 c1=$?
 summary "$OUT.chat-first.json" "chat, first launch"
@@ -54,4 +55,9 @@ node -e "
 chat second
 c2=$?
 summary "$OUT.chat-second.json" "chat, second launch"
-[ $code -eq 0 ] && [ $c1 -eq 0 ] && [ $c2 -eq 0 ]
+# A third launch, over a config of its own: earlier messages of a
+# conversation picked in the terminal.
+chat history "$HUD"
+c3=$?
+summary "$OUT.chat-history.json" "chat, history launch"
+[ $code -eq 0 ] && [ $c1 -eq 0 ] && [ $c2 -eq 0 ] && [ $c3 -eq 0 ]
