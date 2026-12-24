@@ -182,14 +182,15 @@ into the editor live, and never clobber unsaved typing (you get a Reload / Keep 
   shell exports. Papyr reads those once per launch by running that shell off screen, and
   again on Restart in the terminal; the chat gets only the PATH. The shell itself runs in the
   terminal only when the program was not found, to say so.
-- Coming back from the terminal, the chat shows the conversation the terminal was on (with
-  Codex, which gives its messages only while it runs in the chat, from your first message
-  there, as does `/resume`, which then also ends the terminal's program): one
+- Coming back from the terminal, the chat shows the conversation the terminal was on: one
   picked there with `/resume` replaces the log with its own earlier messages, and questions
   asked there join a conversation already in the chat. After Claude Code has compacted a
   conversation, only the messages since then are shown. Scrolling up while a reply streams
   stops following it until you scroll back down; Page Up, Page Down, Home and End scroll the
   chat from the message box.
+- Codex gives its saved conversations only while it runs in the chat. After the Codex
+  terminal, the chat therefore shows what happened there from your first message on, and
+  `/resume` in the chat ends the terminal's program to list the conversations.
 - A message sent while a reply runs waits for that reply to stop; if the chat stops first
   (a switch to the terminal, for example), the message comes back to an empty message box
   with its quotes. If you have started a newer message there, the waiting one stays in the
