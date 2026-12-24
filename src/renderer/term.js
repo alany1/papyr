@@ -157,9 +157,11 @@ const TermPane = (() => {
     pane.setAttribute('aria-label', view === 'chat' ? 'Assistant chat' : 'Assistant terminal');
   }
 
-  // Move the conversation between the views: the terminal resumes the chat's
-  // session in the agent's own interface, and the chat picks up whatever the
-  // terminal last worked on. The view is remembered for this kind of window.
+  // Move the conversation between the views. A terminal still running is shown
+  // as it was left; otherwise it resumes the chat's session in the agent's own
+  // interface. The chat shows the terminal's conversation, and takes it over
+  // with the first message sent there (ChatPane.look). The view is remembered
+  // for this kind of window.
   async function setView(next, { command = null } = {}) {
     if (next === view) return;
     viewOp += 1;
@@ -169,14 +171,17 @@ const TermPane = (() => {
     restartArmed = false;
     if (view === 'terminal') {
       pendingCommand = command;
-      term.reset();
+      const op = viewOp;
+      const kept = await window.papyr.term.running();
+      if (op !== viewOp) return; // switched back, or restarted, meanwhile
+      if (!kept) term.reset();
       await start({ handoff: true });
       if (view !== 'terminal') return; // switched back before it started
       fit();
       term.focus();
     } else {
       pendingCommand = null;
-      await ChatPane.start({ resume: 'latest' });
+      await ChatPane.look();
       ChatPane.focus();
     }
   }

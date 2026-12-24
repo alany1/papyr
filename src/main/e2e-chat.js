@@ -10,6 +10,8 @@
 //   second  the same config relaunched: the remembered view and a fresh chat
 //   resume  the same config: /resume lists the folder's conversations in the
 //           chat, and conversations that cannot be resumed
+//   kept    a fresh config: one terminal is kept across looks at Chat, with
+//           Claude and with Codex
 //   history a fresh config: a conversation picked in the terminal shows its
 //           earlier messages in the chat, with Claude and with Codex
 //
@@ -17,19 +19,16 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
 const { app, BrowserWindow } = require('electron');
 const config = require('./config');
 const sessions = require('./sessions');
 const locate = require('./agent/locate');
-const { launchCmd } = require('./ptyManager');
+const { codexAlone } = require('./ptyManager');
 
 const STANDINS = path.join(__dirname, '..', '..', 'scripts', 'standins');
 const standinDir = process.env.PAPYR_STANDIN_DIR;
 const phase = process.env.PAPYR_E2E_CHAT_PHASE || 'first';
 const captures = process.env.PAPYR_E2E_CAPTURES || '';
-const bins = { claude: path.join(STANDINS, 'claude'), codex: path.join(STANDINS, 'codex') };
-locate.setForTests({ path: process.env.PATH, bins });
 // The SDK lists earlier sessions from Claude Code's config folder; keep that
 // read inside the test's own folder.
 process.env.CLAUDE_CONFIG_DIR = path.join(standinDir, 'claude-config');
@@ -198,9 +197,12 @@ async function run(win) {
       return ptyCmds()[n] || 'no terminal';
     };
     const openTerminal = () => js(`document.getElementById('view-term').click()`);
+    // Chat, and a message there: that is what takes the terminal over.
     const openChat = async (agent) => {
       const before = starts(agent).length;
       await js(`document.getElementById('view-chat').click()`);
+      await ready();
+      await say('Go on');
       await waitUntil(() => starts(agent).length === before + 1);
       return starts(agent)[before];
     };
@@ -209,7 +211,7 @@ async function run(win) {
     // runs, and never saves one without a message.
     await newChat('claude', 'announced');
     const early = await terminalFrom(openTerminal);
-    check('Terminal from a new chat never resumes a session Claude has not saved', /exec claude;/.test(early), early);
+    check('Terminal from a new chat never resumes a session Claude has not saved', / claude$/.test(early), early);
     await openChat('claude');
     await ready();
 
@@ -288,7 +290,7 @@ async function run(win) {
       items[1].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
       document.getElementById('view-term').click();
     })()`));
-    check('Terminal right after a pick opens the picked conversation', quick.includes(`exec claude --resume ${IN_CHAT};`), quick);
+    check('Terminal right after a pick opens the picked conversation', quick.includes(` claude --resume ${IN_CHAT}`), quick);
     await openChat('claude');
     await ready();
 
@@ -305,6 +307,8 @@ async function run(win) {
       const failing = await openChat('claude');
       const told = await waitFor(`!document.getElementById('chat-notice').hidden && document.getElementById('term-status').textContent === 'Stopped'
         && document.getElementById('chat-notice').textContent.includes('No conversation found')`);
+      const kept = await js(`document.getElementById('chat-input').value`);
+      check(`a message that could not take the terminal over stays in the box (before ${next})`, kept === 'Go on' && !(await asked()).includes('Go on'), kept);
       setMode('');
       const before = starts('claude').length;
       if (next === 'Restart') {
@@ -315,7 +319,7 @@ async function run(win) {
       } else {
         const cmd = await terminalFrom(openTerminal);
         check('Terminal after a conversation Claude cannot find starts fresh', resumed.includes(known) && resumes(failing, known) && told
-          && /exec claude;/.test(cmd), `${known} :: ${resumed} :: told ${told} :: ${cmd}`);
+          && / claude$/.test(cmd), `${known} :: ${resumed} :: told ${told} :: ${cmd}`);
         await openChat('claude');
         await ready();
       }
@@ -358,13 +362,162 @@ async function run(win) {
 
     // Codex's shared background server keeps a conversation locked for a
     // while after its terminal closes, which would refuse it to Chat.
-    const bin = fs.mkdtempSync(path.join(standinDir, 'codex-bin-'));
-    const launch = (help) => {
-      fs.writeFileSync(path.join(bin, 'codex'), `#!/bin/sh\n[ "$1" = --help ] && echo "${help}" || echo "$@"\n`, { mode: 0o755 });
-      return execFileSync('/bin/sh', ['-c', launchCmd('codex', picked)], { env: { PATH: `${bin}:/usr/bin:/bin` }, encoding: 'utf8' }).trim();
+    const older = path.join(fs.mkdtempSync(path.join(standinDir, 'codex-bin-')), 'codex');
+    fs.writeFileSync(older, '#!/bin/sh\necho "resume  Resume a session"\n', { mode: 0o755 });
+    check('the Codex terminal keeps its conversation to itself', / codex --no-daemon$/.test(picker), picker);
+    check('an older Codex without that option is not given it', (await codexAlone(older, process.env)).length === 0);
+  };
+
+  // Intent (the user's report): "Switching between chat and terminal causes
+  // the terminal to load [...] Ideally it is just some same terminal so it
+  // does not have to launch a new one each time". And the approved plan's
+  // guarantee that the terminal's program and the chat's never run together.
+  const runKept = async () => {
+    const own = sessions.byContents(win.webContents);
+    const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+    const click = (id) => js(`document.getElementById('${id}').click()`);
+    const screen = () => js(`document.querySelector('#term .xterm-rows').textContent.replace(/\\u00a0/g, ' ')`);
+    const box = () => js(`document.getElementById('chat-input').value`);
+    const asked = () => js(`[...document.querySelectorAll('#chat-log .msg.user')].map((n) => n.textContent.trim())`);
+    const toTerminal = async () => {
+      await click('view-term');
+      return waitFor(`document.getElementById('term-status').textContent === 'Running'`);
     };
-    check('the Codex terminal keeps its conversation to itself', launch('--no-daemon  Run without the server') === `--no-daemon resume ${picked}`, launch('--no-daemon'));
-    check('an older Codex without that option still starts', launch('no such option') === `resume ${picked}`, launch('no such option'));
+    const toChat = async () => {
+      await click('view-chat');
+      return ready();
+    };
+    const replied = async (message) => await waitFor(`${lastReply}?.previousElementSibling?.textContent === ${JSON.stringify(message)}
+      && !${lastReply}.classList.contains('streaming')`, 8000) && ready();
+    const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+    await waitFor(`!document.getElementById('chat-notice').hidden`);
+    await click('chat-notice-trust');
+    for (const agent of ['claude', 'codex']) {
+      if (agent === 'codex') {
+        await click('assistant-switch');
+        await click('assistant-confirm-yes');
+      }
+      await waitUntil(() => starts(agent).length === 1);
+      await ready();
+      const together = [];
+      const watch = setInterval(() => {
+        const terminal = ptyCmds().map((c) => Number(c.split(' ')[0])).find(alive);
+        const headless = starts(agent).map((e) => e.pid).find(alive);
+        if (terminal && headless) together.push(`${terminal} with ${headless}`);
+      }, 5);
+
+      await say('Read paper.md');
+      await replied('Read paper.md');
+      const session = own.chat.sessionId();
+      if (agent === 'codex') setMode('resumed');
+      const before = { terminals: ptyCmds().length, chats: starts(agent).length };
+      for (let i = 0; i < 5; i++) {
+        await toTerminal();
+        if (i === 0) {
+          await waitFor(`document.querySelector('#term .xterm-rows').textContent.includes('papyr e2e terminal')`);
+          await js(`window.papyr.term.input('half a question')`);
+        } else if (i === 1) await capture(`kept-terminal-${agent}`);
+        await waitFor(`document.querySelector('#term .xterm-rows').textContent.replace(/\\u00a0/g, ' ').includes('half a question')`, 2000);
+        const shows = await screen();
+        if (i === 4) {
+          check(`${agent}: half-typed text survives four looks at Chat`, shows.split('half a question').length === 2 && shows.split('papyr e2e terminal').length === 2, JSON.stringify(shows.slice(0, 200)));
+        }
+        await toChat();
+      }
+      await say('Go on');
+      const took = await waitUntil(() => starts(agent).length > before.chats) && await replied('Go on');
+      const launched = [...ptyCmds().slice(before.terminals), ...starts(agent).slice(before.chats).map((e) => `chat ${e.args.join(' ')}`)];
+      check(`${agent}: Terminal and Chat five times each and one message start two programs, none a shell`, took && launched.length === 2
+        && launched[0].includes(` ${agent} `) && launched[0].endsWith(session) && launched[1].startsWith('chat '), JSON.stringify(launched));
+      check(`${agent}: the message goes to the terminal's session`, agent === 'claude' ? resumes(starts(agent).pop(), session)
+        : libraryLog(agent).filter((e) => e.in && e.in.method === 'thread/resume').pop()?.in.params.threadId === session, session);
+      const [pid, ...exported] = fs.readFileSync(`${ptyLog}.exported`, 'utf8').trim().split('\n').pop().split(' ');
+      check(`${agent}: a variable the shell exports reaches the terminal and not the chat`, launched[0].startsWith(`${pid} `)
+        && exported.join(' ') === 'from the shell' && starts(agent).every((e) => e.exported === null), exported.join(' '));
+
+      // A command that needs the terminal is typed into the one still open.
+      await toTerminal();
+      const terminals = ptyCmds().length;
+      await toChat();
+      await say('/status');
+      check(`${agent}: a terminal command from Chat is typed into the kept terminal`, await waitFor(`document.querySelector('#term .xterm-rows').textContent.includes('/status')`)
+        && ptyCmds().length === terminals && own.pty.isRunning());
+
+      // Send and Terminal at the same moment: the terminal chosen last wins,
+      // on the same conversation, and the message is not lost.
+      await toChat();
+      await js(`(() => { const box = document.getElementById('chat-input'); box.value = 'Sent too late'; document.getElementById('chat-send').click(); document.getElementById('view-term').click(); })()`);
+      await waitUntil(() => ptyCmds().length === terminals + 1);
+      await sleep(1500);
+      const headless = starts(agent).filter((e) => alive(e.pid)).length;
+      check(`${agent}: Send and Terminal at the same moment leave one program, on the same conversation`, own.pty.isRunning() && headless === 0
+        && ptyCmds().length === terminals + 1 && ptyCmds()[terminals].endsWith(session), `${headless} headless :: ${ptyCmds().slice(terminals).join(' | ')}`);
+      check(`${agent}: the message that did not go stays in the box`, await box() === 'Sent too late' && !(await asked()).includes('Sent too late'), await box());
+
+      // The program ends by itself while Chat shows; the conversation it was
+      // last on is the one Terminal opens again.
+      const latest = agent === 'claude' ? 'c3d4e5f6-0000-4000-8000-0000000000d1' : '0199a213-0000-7000-8000-0000000000d1';
+      const current = ptyCmds()[terminals].split(' ')[0];
+      await toChat();
+      if (agent === 'claude') {
+        const s = savedSession(latest, 'cli');
+        s.row('user', 'Asked in the terminal');
+        s.row('assistant', [{ type: 'text', text: 'First half.' }]);
+        s.save();
+        await toTerminal();
+        await toChat();
+        await waitFor(`${lastReply}?.textContent.includes('First half.')`);
+        // The terminal goes on answering while Chat shows.
+        s.row('assistant', [{ type: 'text', text: 'Second half.' }]);
+        s.save();
+        await toTerminal();
+        await toChat();
+        check('claude: a reply the terminal was still writing is whole on the next look', await waitFor(`${lastReply}?.textContent.includes('Second half.')`)
+          && same(await asked(), ['Asked in the terminal']) && (await agentTexts()).length === 1, JSON.stringify(await agentTexts()));
+        await capture('kept-look-claude');
+        await say('/resume');
+        await waitFor(`document.querySelectorAll('#slash-menu .slash-title').length > 0`);
+        check('claude: /resume lists conversations and leaves the terminal running', await js(`document.querySelector('#slash-menu .slash-title')?.textContent`) === 'Asked in the terminal'
+          && own.pty.isRunning() && !own.chat.isRunning());
+        await press('Escape');
+      } else {
+        fs.writeFileSync(`${ptyLog}.open.${current}`, latest);
+        await sleep(500);
+        await capture('kept-look-codex');
+      }
+      fs.writeFileSync(`${ptyLog}.stop.${current}`, '');
+      await waitUntil(() => !own.pty.isRunning());
+      check(`${agent}: a takeover cut short leaves no second line in the log`, await js(`(() => { const d = [...document.querySelectorAll('#chat-log > *')];
+        return !d.some((n, i) => i && n.textContent === 'Continued from the terminal' && d[i - 1].textContent === n.textContent); })()`));
+      await toTerminal();
+      check(`${agent}: a terminal that ended while Chat showed starts again on its latest conversation`, await waitUntil(() => ptyCmds().length === terminals + 2)
+        && ptyCmds()[terminals + 1].endsWith(latest), ptyCmds().slice(terminals).join(' | '));
+
+      // New chat ends the terminal's program and starts fresh.
+      await toChat();
+      if (agent === 'codex') setMode('saved');
+      const chats = starts(agent).length;
+      await click('chat-new');
+      check(`${agent}: New chat ends the kept terminal and starts fresh`, await waitUntil(() => starts(agent).length === chats + 1) && await ready()
+        && !own.pty.isRunning() && !resumes(starts(agent)[chats], latest) && !libraryLog(agent).some((e) => e.pid === starts(agent)[chats].pid && e.in?.method === 'thread/resume')
+        && (await asked()).length === 0, JSON.stringify(starts(agent)[chats]));
+      if (agent === 'codex') {
+        await toTerminal();
+        fs.writeFileSync(`${ptyLog}.open.${ptyCmds().pop().split(' ')[0]}`, session);
+        await sleep(500);
+        setMode('resumed-saved');
+        await toChat();
+        await say('/resume');
+        await waitFor(`document.querySelectorAll('#slash-menu .slash-title').length > 0`);
+        const titles = await js(`[...document.querySelectorAll('#slash-menu .slash-title')].map((n) => n.textContent)`);
+        check('codex: /resume right after the terminal lists conversations', same(titles, ['Earlier question 1', 'Asked in the terminal']) && !own.pty.isRunning(), JSON.stringify(titles));
+        await press('Escape');
+      }
+      clearInterval(watch);
+      check(`${agent}: the terminal's program and the chat's are never alive together`, together.length === 0, together.slice(0, 3).join(', '));
+      setMode('');
+    }
   };
 
   try {
@@ -400,22 +553,38 @@ async function run(win) {
           await say(command);
           await waitUntil(() => ptyCmds().length === before + 1 && ptyTyped().endsWith(command));
         };
-        const toChat = async () => {
+        // Shows Chat, then sends a message there. What the look alone
+        // showed is in looked: Claude Code's saved messages, read with
+        // nothing started; Codex can only give its own once it runs.
+        let looked = null;
+        const toChat = async (message, expected) => {
           const before = starts(agent).length;
           await js(`document.getElementById('view-chat').click()`);
-          return await waitUntil(() => starts(agent).length === before + 1) && await ready();
+          await waitFor(agent === 'claude' ? `[...document.querySelectorAll('#chat-log .msg.user')].pop()?.textContent === ${JSON.stringify(expected)}`
+            : `!!document.querySelector('#chat-log .later')`, 3000);
+          looked = { ...await log(), started: starts(agent).length - before };
+          await say(message);
+          const took = await waitUntil(() => starts(agent).length === before + 1);
+          await waitFor(`${lastReply}?.previousElementSibling?.textContent === ${JSON.stringify(message)} && !${lastReply}.classList.contains('streaming')`, 8000);
+          return took && await ready();
         };
         await say('A question in the first conversation');
         await waitFor(`!!${lastReply} && !${lastReply}.classList.contains('streaming')`, 8000);
         await ready();
         await toTerminal('/status');
         picked();
-        check(`${agent}: the chat takes over the conversation picked in the terminal`, await toChat() && resumed(), JSON.stringify(readLog(agent).slice(-6)));
-        await waitFor(`document.querySelectorAll('#chat-log .msg.user').length === ${QUESTIONS}`, 3000);
+        check(`${agent}: the chat takes over the conversation picked in the terminal`, await toChat('Asked in the chat', earlier[QUESTIONS - 1]) && resumed(), JSON.stringify(readLog(agent).slice(-6)));
+        if (agent === 'claude') {
+          check('claude: Chat shows the terminal\'s conversation without starting anything', looked.started === 0 && same(looked.asked, earlier)
+            && looked.replies === QUESTIONS && same(looked.marks, []), JSON.stringify(looked));
+        } else {
+          check('codex: Chat says when the terminal\'s messages will show, and starts nothing', looked.started === 0
+            && looked.marks.pop() === 'Messages from the terminal show here once you send one', JSON.stringify(looked));
+        }
         let at = await log();
-        check(`${agent}: a resumed conversation shows its earlier messages, and only those`, same(at.asked, earlier) && at.replies === QUESTIONS
-          && same(at.marks, ['Continued from the terminal']), JSON.stringify(at));
-        check(`${agent}: an earlier reply keeps its steps`, same(at.steps, [step]), JSON.stringify(at.steps));
+        check(`${agent}: a resumed conversation shows its earlier messages, and only those, above the new one`, same(at.asked, [...earlier, 'Asked in the chat'])
+          && at.replies === QUESTIONS + 1 && same(at.marks, ['Continued from the terminal']), JSON.stringify(at));
+        check(`${agent}: an earlier reply keeps its steps`, at.steps[0] === step, JSON.stringify(at.steps));
         for (const layout of ['stack', 'columns']) {
           win.webContents.send('menu:command', `layout-${layout}`);
           await sleep(600);
@@ -433,16 +602,13 @@ async function run(win) {
         }
         // Questions asked in the terminal on the conversation already in the
         // chat join it below the chat's own, none of them twice.
-        await say('Asked in the chat');
-        await waitFor(`${lastReply}.previousElementSibling?.textContent === 'Asked in the chat' && !${lastReply}.classList.contains('streaming')`, 8000);
-        await ready();
         await toTerminal('/config');
         addTurn();
-        await toChat();
-        await waitFor(`[...document.querySelectorAll('#chat-log .msg.user')].some((n) => n.textContent === 'Asked in the terminal')`, 3000);
+        await toChat('Asked afterwards', 'Asked in the terminal');
         at = await log();
         check(`${agent}: a question asked in the terminal joins the conversation in the chat`,
-          same(at.asked, [...earlier, 'Asked in the chat', 'Asked in the terminal']) && at.replies === QUESTIONS + 2, JSON.stringify(at));
+          same(at.asked, [...earlier, 'Asked in the chat', 'Asked in the terminal', 'Asked afterwards']) && at.replies === QUESTIONS + 3, JSON.stringify(at));
+        if (agent === 'claude') check('claude: that question shows on a look at Chat', same(looked.asked, at.asked.slice(0, -1)) && looked.started === 0, JSON.stringify(looked));
       };
 
       await waitFor(`!document.getElementById('chat-notice').hidden`);
@@ -505,6 +671,8 @@ async function run(win) {
         addTurn: () => setMode('picked-again'),
       });
       setMode('');
+    } else if (phase === 'kept') {
+      await runKept();
     } else if (phase === 'resume') {
       await runResume();
     } else if (phase === 'first') {
@@ -713,7 +881,7 @@ async function run(win) {
       check('the headless agent has exited before the terminal starts', opened && readLog('claude').some((e) => e.exit && e.pid === chatPid),
         JSON.stringify(readLog('claude').filter((e) => e.pid === chatPid && (e.end || e.exit))));
       check('a terminal command opens the terminal on the same session', opened
-        && ptyCmds()[0].includes(`exec claude --resume ${session};`), `${session} :: ${ptyCmds().join(' | ')}`);
+        && ptyCmds()[0].includes(` claude --resume ${session}`), `${session} :: ${ptyCmds().join(' | ')}`);
       check('the terminal view shows, and the command is typed there', await js(`document.getElementById('term-pane').classList.contains('view-term')
         && !!document.getElementById('term').offsetParent && !document.getElementById('chat').offsetParent`)
         && await waitUntil(() => ptyTyped().includes('/config')), JSON.stringify(ptyTyped()));
@@ -727,23 +895,22 @@ async function run(win) {
 
       // Back to the chat: the conversation the terminal had, and a follow-up
       // gets a reply of its own below the earlier ones.
-      const backToChat = Date.now();
       await js(`document.getElementById('view-chat').click()`);
+      await ready();
+      check('the earlier replies stay on a look at Chat, which starts nothing', JSON.stringify(await agentTexts()) === JSON.stringify(repliesBefore)
+        && starts('claude').length === 1 && sessions.byContents(win.webContents).pty.isRunning(), JSON.stringify(await agentTexts()));
+      const backToChat = Date.now();
+      await say('And the encoder?');
       const resumedHeadless = await waitUntil(() => starts('claude').length === 2, 10000);
       const tookMs = Date.now() - backToChat;
       check('a terminal slow to exit is ended before the headless agent starts', resumedHeadless && ptyGone(0),
         `${tookMs} ms, terminal gone: ${ptyGone(0)}, ${resumedHeadless ? 'started' : await lateness(() => starts('claude').length === 2, backToChat)}`);
       if (lingerBefore === undefined) delete process.env.PAPYR_E2E_SHELL_EXIT_MS;
       else process.env.PAPYR_E2E_SHELL_EXIT_MS = lingerBefore;
-      check('Chat resumes the terminal\'s session headless', resumedHeadless
+      check('the first message resumes the terminal\'s session headless', resumedHeadless
         && resumes(starts('claude')[1], session), `${tookMs} ms :: ${JSON.stringify(starts('claude')[1])}`);
-      check('the earlier replies stay, marked where the terminal took over', await waitFor(`(() => {
-        const d = [...document.querySelectorAll('#chat-log .chat-divider')].map((x) => x.textContent);
-        return d.includes('Continued from the terminal'); })()`)
-        && JSON.stringify(await agentTexts()) === JSON.stringify(repliesBefore), JSON.stringify(await agentTexts()));
+      check('the log marks once where the chat went on from the terminal', await js(`[...document.querySelectorAll('#chat-log .chat-divider')].filter((x) => x.textContent === 'Continued from the terminal').length`) === 1);
       check('the view is remembered as chat', config.uiFor('library').assistantView === 'chat');
-      await ready();
-      await say('And the encoder?');
       check('a follow-up after the terminal is a new reply, earlier ones unchanged', await waitFor(`(() => { const r = ${lastReply};
         return !r.classList.contains('streaming') && !!r.querySelector('.md .katex')
           && r.previousElementSibling?.classList.contains('user'); })()`, 8000)
@@ -777,11 +944,13 @@ async function run(win) {
       await js(`document.getElementById('chat-new').click(); document.getElementById('view-term').click();`);
       const newTerm = await waitUntil(() => ptyCmds().length === ptyBeforeNew + 1) && ptyCmds()[ptyBeforeNew];
       check('Terminal right after New chat opens a fresh conversation', Boolean(newTerm) && Boolean(ownSession)
-        && !newTerm.includes(ownSession) && /exec claude;/.test(newTerm), `${ownSession} :: ${newTerm}`);
+        && !newTerm.includes(ownSession) && / claude$/.test(newTerm), `${ownSession} :: ${newTerm}`);
       await js(`document.getElementById('view-chat').click()`);
+      await ready();
+      check('New chat clears the log', await js(`document.querySelectorAll('#chat-log .msg').length === 0`));
+      await say('Read paper.md');
       check('New chat starts a fresh conversation', await waitUntil(() => starts('claude').length === 4)
         && !starts('claude')[3].args.some((a) => a.startsWith('--resume')), JSON.stringify(starts('claude')[3]));
-      check('New chat clears the log', await js(`document.querySelectorAll('#chat-log .msg').length === 0`));
       await ready();
 
       // A request left open when its chat ends can no longer be answered.
@@ -876,8 +1045,8 @@ async function run(win) {
         && ![...document.querySelectorAll('#chat-log .msg.user')].some((m) => m.textContent.includes('Queued words'))`)
         && !readLog('claude').some((e) => e.pid === queuedPid && e.in && e.in.type === 'user' && String(e.in.message.content).includes('Queued words')),
       await js(`document.getElementById('chat-input').value + ' :: ' + document.querySelectorAll('#chat-chips .chip').length`));
+      await waitUntil(() => sessions.byContents(win.webContents).pty.isRunning());
       await js(`document.getElementById('view-chat').click()`);
-      await waitUntil(() => starts('claude').length === 11);
       await ready();
       await js(`(() => { const box = document.getElementById('chat-input'); box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#chat-chips .chip-remove')?.click(); })()`);
 
@@ -885,7 +1054,7 @@ async function run(win) {
       // draft stays as it is, and the unsent message stays in the log with
       // its own quote, marked as not sent.
       await js(`document.getElementById('chat-new').click()`);
-      await waitUntil(() => starts('claude').length === 12);
+      await waitUntil(() => starts('claude').length === 11);
       await ready();
       await say('Write a.md');
       await waitFor(`!!document.querySelector('.approval:not(.resolved)')`);
@@ -908,8 +1077,8 @@ async function run(win) {
           && document.getElementById('chat-input').value === 'Newer draft' && document.querySelectorAll('#chat-chips .chip').length === 0; })()`)
         && !readLog('claude').some((e) => e.pid === draftPid && e.in && e.in.type === 'user' && String(e.in.message.content).includes('Queued again')),
       await js(`document.getElementById('chat-input').value + ' :: ' + document.querySelectorAll('#chat-chips .chip').length`));
+      await waitUntil(() => sessions.byContents(win.webContents).pty.isRunning());
       await js(`document.getElementById('view-chat').click()`);
-      await waitUntil(() => starts('claude').length === 13);
       await ready();
       await js(`(() => { const box = document.getElementById('chat-input'); box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 
@@ -1041,12 +1210,12 @@ async function run(win) {
       const ptyBeforeCodex = ptyCmds().length;
       await js(`document.getElementById('chat-send').click()`);
       check('Send opens the terminal for a terminal command, on the Codex thread', await waitUntil(() => ptyCmds().length === ptyBeforeCodex + 1)
-        && ptyCmds()[ptyBeforeCodex].includes(`exec codex $alone resume ${thread};`), `${thread} :: ${ptyCmds().slice(-1)}`);
+        && ptyCmds()[ptyBeforeCodex].includes(` codex --no-daemon resume ${thread}`), `${thread} :: ${ptyCmds().slice(-1)}`);
       setMode('resumed');
       await js(`document.getElementById('view-chat').click()`);
-      check('Chat resumes the Codex thread', await waitUntil(() => libraryLog('codex').some((e) => e.in && e.in.method === 'thread/resume' && e.in.params.threadId === thread)));
       await ready();
       await say('Continue');
+      check('the first message resumes the Codex thread', await waitUntil(() => libraryLog('codex').some((e) => e.in && e.in.method === 'thread/resume' && e.in.params.threadId === thread)));
       check('a Codex follow-up after the terminal is a new reply', await waitFor(`${lastReply}.querySelector('.md').textContent.trim() === 'Picking up where the terminal left off.'`)
         && JSON.stringify((await agentTexts()).slice(0, codexReplies.length)) === JSON.stringify(codexReplies), JSON.stringify(await agentTexts()));
       await ready();
@@ -1056,6 +1225,8 @@ async function run(win) {
       await waitUntil(() => ptyCmds().length === ptyBeforeCodex + 2);
       setMode('resume-fails');
       await js(`document.getElementById('view-chat').click()`);
+      await ready();
+      await say('Go on');
       check('a failed resume says so instead of starting a new thread', await waitFor(`(() => { const n = document.getElementById('chat-notice');
         return !n.hidden && n.textContent.includes('could not continue the conversation')
           && document.getElementById('term-status').textContent === 'Stopped'; })()`)
@@ -1088,9 +1259,8 @@ async function run(win) {
       const ptyBeforeEmpty = ptyCmds().length;
       await js(`document.getElementById('view-term').click()`);
       check('Terminal right after New chat starts Codex fresh, not on an empty thread', await waitUntil(() => ptyCmds().length === ptyBeforeEmpty + 1)
-        && /exec codex \$alone;/.test(ptyCmds()[ptyBeforeEmpty]), ptyCmds()[ptyBeforeEmpty]);
+        && / codex --no-daemon$/.test(ptyCmds()[ptyBeforeEmpty]), ptyCmds()[ptyBeforeEmpty]);
       await js(`document.getElementById('view-chat').click()`);
-      await waitUntil(() => starts('codex').length === startsBeforeEmpty + 2);
       await ready();
 
       // Nor after a first message Codex refused: the thread still has no turn.
@@ -1106,10 +1276,8 @@ async function run(win) {
       const ptyBeforeRejected = ptyCmds().length;
       await js(`document.getElementById('view-term').click()`);
       check('Terminal after a refused first message starts Codex fresh', await waitUntil(() => ptyCmds().length === ptyBeforeRejected + 1)
-        && /exec codex \$alone;/.test(ptyCmds()[ptyBeforeRejected]), ptyCmds()[ptyBeforeRejected]);
-      const startsBeforeBack = starts('codex').length;
+        && / codex --no-daemon$/.test(ptyCmds()[ptyBeforeRejected]), ptyCmds()[ptyBeforeRejected]);
       await js(`document.getElementById('view-chat').click()`);
-      await waitUntil(() => starts('codex').length === startsBeforeBack + 1);
       await ready();
 
       // An edit that also moves its file says where it goes.
@@ -1156,7 +1324,7 @@ async function run(win) {
       setMode('');
 
       // A missing agent: the same notice, and Open terminal opens it.
-      locate.setForTests({ path: process.env.PATH, bins: { claude: bins.claude, codex: null } });
+      locate.setForTests({ path: process.env.PATH, bins: { claude: path.join(STANDINS, 'claude'), codex: null } });
       await js(`document.getElementById('chat-new').click()`);
       check('a missing agent shows a notice', await waitFor(`(() => { const n = document.getElementById('chat-notice');
         return !n.hidden && n.textContent.includes('Codex is not installed'); })()`));
@@ -1164,7 +1332,7 @@ async function run(win) {
       await js(`document.getElementById('chat-notice-terminal').click()`);
       check('Open terminal opens the terminal view', await waitUntil(() => ptyCmds().length === before + 1)
         && await js(`document.getElementById('term-pane').classList.contains('view-term')`));
-      locate.setForTests({ path: process.env.PATH, bins });
+      locate.setForTests(null);
 
       // The workspace window has its own view, chat by default.
       const ws = sessions.byKind('workspace');
@@ -1174,10 +1342,9 @@ async function run(win) {
       })()`, true));
       check('the workspace folder is asked about separately', !!ws && await ws.win.webContents.executeJavaScript(`!document.getElementById('chat-notice-trust').hidden`, true)
         && starts('claude', fs.realpathSync(ws.folder)).length === 0);
-      // Terminal work in that folder, then Chat and straight back to Terminal
-      // before the first terminal has exited, then Chat again: the trust
-      // prompt holds the first terminal's conversation through a Restart, and
-      // the yes resumes it, keeping a draft typed in the meantime.
+      // Terminal work in that folder, then a message in Chat: the trust prompt
+      // holds the terminal's conversation through a Restart, and the yes
+      // resumes it, with the message still in the box.
       const wsDir = fs.realpathSync(ws.folder);
       const wsJs = (code) => ws.win.webContents.executeJavaScript(code, true);
       const wsUntil = (cond) => wsJs(`(async () => {
@@ -1194,17 +1361,18 @@ async function run(win) {
         type: 'user', sessionId: termSession, cwd: wsDir, uuid: '11111111-0000-4000-8000-000000000001', parentUuid: null,
         timestamp: new Date().toISOString(), message: { role: 'user', content: 'q from the terminal' },
       })}\n`);
-      await wsJs(`document.getElementById('view-chat').click(); document.getElementById('view-term').click();`);
-      const wsBackInTerm = await waitUntil(() => ptyCmds().length === ptyBeforeWs + 2 && ws.pty.isRunning());
       await wsJs(`document.getElementById('view-chat').click()`);
+      const wsLooked = await wsUntil(`[...document.querySelectorAll('#chat-log .msg.user')].some((n) => n.textContent === 'q from the terminal')`)
+        && ws.pty.isRunning() && await wsJs(`document.getElementById('chat-notice').hidden`);
+      await wsJs(`(() => { const box = document.getElementById('chat-input'); box.value = 'keep this draft'; box.dispatchEvent(new Event('input', { bubbles: true }));
+        document.getElementById('chat-send').click(); })()`);
       const wsAsked = await wsUntil(`!document.getElementById('chat-notice').hidden && document.getElementById('chat-notice').dataset.kind === 'trust'`);
-      await wsJs(`(() => { const box = document.getElementById('chat-input'); box.value = 'keep this draft'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       await wsJs(`document.getElementById('term-restart').click()`);
       const wsAskedAgain = await wsUntil(`!document.getElementById('chat-notice').hidden && document.getElementById('chat-notice').dataset.kind === 'trust'`);
       await wsJs(`document.getElementById('chat-notice-trust').click()`);
-      check('a yes after Terminal work and a Restart resumes the terminal\'s conversation', wsBackInTerm && wsAsked && wsAskedAgain && await waitUntil(() => starts('claude', wsDir).length === 1)
-        && resumes(starts('claude', wsDir)[0], termSession), `back in Terminal ${wsBackInTerm} :: ${JSON.stringify(starts('claude', wsDir)[0])}`);
-      check('trusting the folder keeps the draft', await wsJs(`document.getElementById('chat-input').value`) === 'keep this draft',
+      check('a yes after Terminal work and a Restart resumes the terminal\'s conversation', wsLooked && wsAsked && wsAskedAgain && await waitUntil(() => starts('claude', wsDir).length === 1)
+        && resumes(starts('claude', wsDir)[0], termSession), `looked ${wsLooked} :: ${JSON.stringify(starts('claude', wsDir)[0])}`);
+      check('a message the trust prompt stopped stays in the box', await wsJs(`document.getElementById('chat-input').value`) === 'keep this draft',
         await wsJs(`document.getElementById('chat-input').value`));
       await wsUntil(`document.getElementById('term-status').textContent === 'Ready'`);
       // Terminal chosen while a yes is on its way stays chosen: the yes is
@@ -1229,23 +1397,23 @@ async function run(win) {
       // assistant is still Codex, chosen in the first launch.
       check('the remembered terminal view opens at launch', await waitFor(`document.getElementById('term-pane').classList.contains('view-term')`)
         && await waitUntil(() => ptyCmds().length === 1), ptyCmds().join(' | '));
-      check('a launch starts the terminal fresh, not resumed', /exec codex \$alone;/.test(ptyCmds()[0] || ''), ptyCmds()[0]);
+      check('a launch starts the terminal fresh, not resumed', / codex --no-daemon$/.test(ptyCmds()[0] || ''), ptyCmds()[0]);
       check('no headless agent runs in terminal view', starts('codex').length === 0);
       const ws = sessions.byKind('workspace');
       check('the workspace window still opens in chat view', !!ws && await ws.win.webContents.executeJavaScript(`(async () => {
         for (let i = 0; i < 60 && !document.getElementById('term-pane').classList.contains('view-chat'); i++) await new Promise((r) => setTimeout(r, 100));
         return document.getElementById('term-pane').classList.contains('view-chat');
       })()`, true));
-      const toChat = Date.now();
       await js(`document.getElementById('view-chat').click()`);
+      await ready();
+      check('the relaunched chat is empty', await js(`document.querySelectorAll('#chat-log .msg').length === 0`));
+      const toChat = Date.now();
+      await say('Read paper.md');
       check('Chat after an untouched terminal starts a fresh thread', await waitUntil(() => starts('codex').length === 1)
         && await waitUntil(() => libraryLog('codex').some((e) => e.in && e.in.method === 'thread/start'))
         && !libraryLog('codex').some((e) => e.in && e.in.method === 'thread/resume'),
       `${Date.now() - toChat} ms, terminal gone: ${ptyGone(0)}, ${starts('codex').length ? 'started' : await lateness(() => starts('codex').length === 1, toChat)} :: ${JSON.stringify(libraryLog('codex').map((e) => e.in && e.in.method).filter(Boolean))}`);
-      await ready();
-      check('the relaunched chat is empty', await js(`document.querySelectorAll('#chat-log .msg').length === 0`));
       check('answer font follows the serif setting', await js(`document.getElementById('chat').classList.contains('font-serif')`));
-      await say('Read paper.md');
       check('every-step setting lists each step without a summary line', await waitFor(`(() => { const r = ${lastReply};
         const s = r && r.querySelector('details.steps');
         return !!s && s.open && getComputedStyle(s.querySelector('summary')).display === 'none' && s.querySelectorAll('.step').length === 2; })()`, 8000));
@@ -1266,11 +1434,13 @@ async function run(win) {
       const termAfterSwitch = await waitUntil(() => ptyCmds().length > ptyBeforeSwitch) && await waitUntil(() => sessions.byContents(win.webContents).pty.isRunning());
       const switchCmds = ptyCmds().slice(ptyBeforeSwitch);
       check('Terminal right after an assistant change opens the new assistant fresh', Boolean(codexThread) && termAfterSwitch
-        && !switchCmds.some((c) => c.includes(codexThread)) && /exec claude;/.test(switchCmds[switchCmds.length - 1] || ''), `${codexThread} :: ${JSON.stringify(switchCmds)}`);
+        && !switchCmds.some((c) => c.includes(codexThread)) && / claude$/.test(switchCmds[switchCmds.length - 1] || ''), `${codexThread} :: ${JSON.stringify(switchCmds)}`);
 
       // The library folder was trusted in the first launch: Claude starts
       // there without asking again.
       await js(`document.getElementById('view-chat').click()`);
+      await ready();
+      await say('Read paper.md');
       check('a trusted folder is not asked about again after a relaunch', await waitUntil(() => starts('claude').length === 1)
         && await ready() && await js(`document.getElementById('chat-notice').hidden`), await status());
 
@@ -1307,23 +1477,22 @@ async function run(win) {
       await js(`document.querySelector('#term textarea').focus()`);
       win.webContents.sendInputEvent({ type: 'char', keyCode: 'x' });
       const keyRestarted = await waitUntil(() => ptyCmds().length === ptyBeforeKey + 2 && own.pty.isRunning());
-      // Chat and straight back before that terminal has exited: the fresh
-      // terminal's conversation goes on, never the chat's from before it.
-      await js(`document.getElementById('view-chat').click(); document.getElementById('view-term').click();`);
-      const backTerm = await waitUntil(() => ptyCmds().length === ptyBeforeKey + 3) && ptyCmds()[ptyBeforeKey + 2];
-      check('Terminal again after a fresh terminal and a quick Chat never resumes the earlier chat', Boolean(chatBeforeKey) && Boolean(backTerm)
-        && !backTerm.includes(chatBeforeKey) && /exec claude;/.test(backTerm), `${chatBeforeKey} :: ${backTerm}`);
-      await waitUntil(() => own.pty.isRunning());
       await js(`document.getElementById('view-chat').click()`);
       await ready();
       const logAfterKey = await js(`document.getElementById('chat-log').childElementCount`);
       check('a key after the terminal ends starts fresh, as Restart does', keyTerm && ended && keyRestarted && logBeforeKey > 0 && logAfterKey === 0,
         `terminal ${keyTerm}, ended ${ended}, restarted ${keyRestarted} :: chat entries ${logBeforeKey} before, ${logAfterKey} after`);
+      // The fresh terminal's conversation goes on in the chat, never the
+      // chat's from before it.
+      const claudeBeforeKeyChat = starts('claude').length;
+      await say('Read paper.md');
+      const keyChat = await waitUntil(() => starts('claude').length === claudeBeforeKeyChat + 1) && starts('claude')[claudeBeforeKeyChat];
+      check('a message after a fresh terminal never resumes the earlier chat', Boolean(chatBeforeKey) && Boolean(keyChat) && !resumes(keyChat, chatBeforeKey),
+        `${chatBeforeKey} :: ${JSON.stringify(keyChat)}`);
 
       // From a terminal resuming a known conversation: Chat, New chat and
       // Terminal again before that terminal has exited. New chat ends the
       // conversation, so neither the new terminal nor the next chat resumes it.
-      await say('Read paper.md');
       await waitFor(`!!document.querySelector('#chat-log .msg.user')`);
       await ready();
       const known = own.chat.sessionId();
@@ -1334,10 +1503,12 @@ async function run(win) {
       await js(`document.getElementById('view-chat').click(); document.getElementById('chat-new').click(); document.getElementById('view-term').click();`);
       const freshTerm = await waitUntil(() => ptyCmds().length === ptyBeforeNewFlip + 2) && ptyCmds()[ptyBeforeNewFlip + 1];
       check('Terminal after Chat and New chat from a resumed terminal opens fresh', Boolean(known) && resumedTerm && Boolean(freshTerm)
-        && !freshTerm.includes(known) && /exec claude;/.test(freshTerm), `${known} :: resumed first ${resumedTerm} :: ${freshTerm}`);
+        && !freshTerm.includes(known) && / claude$/.test(freshTerm), `${known} :: resumed first ${resumedTerm} :: ${freshTerm}`);
       await waitUntil(() => own.pty.isRunning());
       const claudeBeforeNextChat = starts('claude').length;
       await js(`document.getElementById('view-chat').click()`);
+      await ready();
+      await say('Read paper.md');
       const nextChat = await waitUntil(() => starts('claude').length === claudeBeforeNextChat + 1) && starts('claude')[claudeBeforeNextChat];
       check('the next Chat after that New chat does not resume the ended conversation', Boolean(nextChat) && !resumes(nextChat, known),
         `${known} :: ${JSON.stringify(nextChat)}`);

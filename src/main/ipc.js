@@ -5,6 +5,9 @@ const config = require('./config');
 const library = require('./library');
 const importer = require('./importer');
 const sessions = require('./sessions');
+const ptyManager = require('./ptyManager');
+const locate = require('./agent/locate');
+const chat = require('./agent/chat');
 
 // Every handler serves the window that sent the message: its folder, its
 // assistant process, its watcher, its on-screen state.
@@ -328,7 +331,9 @@ function register(h) {
 
   // ---- assistant process ----
   // One conversation, two views: the terminal and the chat never run at once.
-  // Starting either stops whatever runs at once; then, one step at a time
+  // Showing the chat leaves the terminal's program running, with the
+  // conversation; the first message sent there starts the chat, which takes
+  // it over. Starting either stops whatever runs at once; then, one step at a time
   // per window, the session to resume is chosen, the other process is waited
   // out and the new one starts. Only the newest request starts anything: a
   // later view request, a folder or assistant change or the window closing
@@ -342,9 +347,15 @@ function register(h) {
     return run;
   };
 
+  // What the terminal was last working on, as the chat's resume.
+  const terminalWork = (s) => s.pty.openSession() || { since: s.terminalSince, fallback: s.terminalResumed || null };
+
+  ipcMain.handle('pty:running', (e) => S(e).pty.isRunning());
+
   ipcMain.handle('pty:start', (e, size) => {
     const s = S(e);
     const handoff = Boolean(size && size.handoff);
+    if (handoff && s.pty.isRunning()) return { ok: true, kept: true };
     s.chat.stop();
     // A terminal started fresh (launch, Restart) ends the chat's conversation
     // at once, as New chat does.
@@ -353,10 +364,12 @@ function register(h) {
       let resume = null;
       let since = Date.now();
       if (handoff && s.lastView === 'terminal') {
-        // No chat took over from the last terminal (a quick reversal): its
-        // conversation goes on, and its work keeps counting from its start.
-        resume = s.pty.openSession() || s.terminalResumed || null;
+        // No chat took over from the last terminal (it ended by itself, or a
+        // quick reversal): its conversation goes on, and its work keeps
+        // counting from its start.
+        const files = chat.files(commandOf(s));
         since = s.terminalSince;
+        resume = files ? await files.resumeId(terminalWork(s), config.folderKey(s.folder)) : s.pty.openSession() || s.terminalResumed || null;
       } else if (handoff) {
         // The session the chat last reported, chosen after any earlier step;
         // else the one its last start was handed and had not yet taken. A
@@ -368,7 +381,9 @@ function register(h) {
         resume = sid || (lookup ? lookup.fallback : held);
         if (lookup) since = lookup.since;
       }
-      await s.chat.stop();
+      const command = commandOf(s);
+      const [{ bin, terminalEnv }] = await Promise.all([locate.locate(command, { fresh: !handoff }), s.chat.stop(), s.pty.exited()]);
+      const flags = bin && command === 'codex' ? await ptyManager.codexAlone(bin, terminalEnv) : [];
       if (!current()) return { ok: false, superseded: true };
       s.terminalSince = since;
       s.terminalResumed = resume;
@@ -378,13 +393,16 @@ function register(h) {
         rows: size && size.rows,
         // the same resolved path the chat uses, so both find the same sessions
         cwd: config.folderKey(s.folder),
-        command: commandOf(s),
+        command,
         resume,
+        bin,
+        env: terminalEnv,
+        flags,
       });
     });
   });
 
-  // Coming back from the terminal (resume 'latest') picks up the session the
+  // Taking over from the terminal (resume 'latest') picks up the session the
   // terminal said it has open, else the folder's newest if the terminal
   // touched one, else the one it was handed; an older conversation nobody
   // picked is never revived. Otherwise the chat starts fresh, or ('last',
@@ -407,7 +425,7 @@ function register(h) {
       // 'latest' when the terminal never got to start (a quick reversal) is
       // the chat's own session again.
       const fromTerminal = want === 'latest' && s.lastView === 'terminal';
-      const resume = fromTerminal ? s.pty.openSession() || { since: s.terminalSince, fallback: s.terminalResumed || null }
+      const resume = fromTerminal ? terminalWork(s)
         : want ? s.chat.sessionId() || s.held : null;
       await Promise.all([s.pty.kill(), s.chat.stop()]);
       if (!current()) return { ok: false, superseded: true };
@@ -436,7 +454,25 @@ function register(h) {
     return { ok: true };
   });
 
-  ipcMain.handle('chat:saved', (e) => S(e).chat.saved());
+  // While the terminal has the conversation no chat runs to ask, so the
+  // assistant's files answer; null for one that keeps them to itself.
+  ipcMain.handle('chat:saved', (e) => {
+    const s = S(e);
+    const files = !s.chat.isRunning() && chat.files(commandOf(s));
+    return files ? files.saved(config.folderKey(s.folder)).catch(() => null) : s.chat.saved();
+  });
+
+  // The terminal's conversation as saved so far, for the chat to show while
+  // the terminal keeps it: { id, turns }, id null when nothing is saved yet;
+  // or null when only the assistant itself can read it.
+  ipcMain.handle('chat:peek', async (e) => {
+    const s = S(e);
+    const files = chat.files(commandOf(s));
+    if (!files) return null;
+    const cwd = config.folderKey(s.folder);
+    const id = await files.resumeId(terminalWork(s), cwd);
+    return { id, turns: id ? await files.history(id, cwd) : [] };
+  });
 
   ipcMain.handle('chat:send', (e, text, opts) => {
     if (typeof text !== 'string' || !text.trim()) return { ok: false };

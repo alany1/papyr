@@ -1,28 +1,33 @@
+const { execFile } = require('child_process');
 const crypto = require('crypto');
 const pty = require('node-pty');
 
 // The words that resume an agent's session in its own terminal program. The
-// id comes from the agent itself and is interpolated into a shell command, so
-// only plain id characters are accepted.
+// id comes from the agent itself and can end up in a shell command (see
+// launchCmd), so only plain id characters are accepted.
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
 function resumeArgs(bin, resume) {
-  if (!resume || !SESSION_ID.test(resume)) return '';
-  return bin === 'codex' ? ` resume ${resume}` : ` --resume ${resume}`;
+  if (!resume || !SESSION_ID.test(resume)) return [];
+  return bin === 'codex' ? ['resume', resume] : ['--resume', resume];
 }
 
 // Codex runs its conversations in a shared background server, which keeps one
 // locked for a minute after its terminal closes; the chat, a Codex of its
 // own, would be refused it. Versions before the server lack the option and
 // refuse to start with it.
-const CODEX_ALONE = 'alone=$(codex --help 2>/dev/null | grep -q -e --no-daemon && echo --no-daemon); ';
+function codexAlone(bin, env) {
+  return new Promise((resolve) => {
+    execFile(bin, ['--help'], { env, timeout: 5000 }, (_err, stdout) => {
+      resolve(String(stdout).includes('--no-daemon') ? ['--no-daemon'] : []);
+    });
+  });
+}
 
-// Run the assistant CLI through a login+interactive shell so the user's PATH
-// (e.g. Homebrew) is available even though GUI-launched Electron gets a
-// minimal environment.
+// For a program the off-screen lookup (agent/locate.js) did not find: the
+// user's login shell, in the terminal, looks once more and says it is missing.
 function launchCmd(bin, resume) {
   return (
-    `if command -v ${bin} >/dev/null 2>&1; then ${bin === 'codex' ? CODEX_ALONE : ''}` +
-    `exec ${bin}${bin === 'codex' ? ' $alone' : ''}${resumeArgs(bin, resume)}; ` +
+    `if command -v ${bin} >/dev/null 2>&1; then exec ${[bin, ...resumeArgs(bin, resume)].join(' ')}; ` +
     `else echo "papyr: ${bin} CLI not found on PATH."; ` +
     `echo "Install ${bin}, then press any key here to retry."; exit 127; fi`
   );
@@ -80,18 +85,21 @@ function create() {
     return proc !== null;
   }
 
-  function start({ cols, rows, cwd, command, resume }) {
+  // bin, env: the program and its environment, as located; it runs with no
+  // shell around it. flags go before the words that resume a session.
+  function start({ cols, rows, cwd, command = 'claude', resume, bin, env, flags = [] }) {
     if (proc) return { ok: true, alreadyRunning: true };
-    const shell = process.env.SHELL || '/bin/zsh';
+    const [file, args] = bin ? [bin, [...flags, ...resumeArgs(command, resume)]]
+      : [process.env.SHELL || '/bin/zsh', ['-il', '-c', launchCmd(command, resume)]];
     const token = crypto.randomBytes(24).toString('base64url');
     const read = openSessionReader(token);
     reader = read;
-    const p = pty.spawn(shell, ['-il', '-c', launchCmd(command || 'claude', resume)], {
+    const p = pty.spawn(file, args, {
       name: 'xterm-256color',
       cols: Math.max(2, cols || 80),
       rows: Math.max(2, rows || 24),
       cwd,
-      env: { ...process.env, COLORTERM: 'truecolor', ...(command === 'codex' ? { OSC7577_TOKEN: token } : {}) },
+      env: { ...env, COLORTERM: 'truecolor', ...(command === 'codex' ? { OSC7577_TOKEN: token } : {}) },
     });
     proc = p;
     p.onData((data) => {
@@ -123,7 +131,7 @@ function create() {
 
   // Silent kill: detaches first so onExit is not reported to the renderer.
   // Resolves only once the process has exited, also when an earlier kill's
-  // process is still on its way out: the shell gets SIGHUP, and SIGKILL if
+  // process is still on its way out: the program gets SIGHUP, and SIGKILL if
   // it is still there after a few seconds.
   function kill() {
     if (!proc) return gone;
@@ -148,7 +156,7 @@ function create() {
     return gone;
   }
 
-  return { setHandlers, start, write, resize, kill, isRunning, openSession: () => (reader ? reader.open() : null) };
+  return { setHandlers, start, write, resize, kill, exited: () => gone, isRunning, openSession: () => (reader ? reader.open() : null) };
 }
 
-module.exports = { create, launchCmd };
+module.exports = { create, codexAlone };

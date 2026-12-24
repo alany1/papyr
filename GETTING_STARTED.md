@@ -4,7 +4,9 @@ Papyr is a reading workspace with three panes: the **paper** (PDF), its
 **note** (markdown, autosaved), and an **assistant** (a real Claude Code or
 Codex session that can see every paper and note in your library). The assistant
 opens as a chat; **Terminal** in its header shows the same conversation in the
-agent's own terminal interface, and **Chat** brings it back.
+agent's own terminal interface, and **Chat** brings it back. The terminal stays
+open while you look at the chat; the first message you send there closes it and
+goes on with its conversation.
 
 ## 1. Install the app
 

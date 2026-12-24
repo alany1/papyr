@@ -99,7 +99,19 @@ const ChatPane = (() => {
     $('chat-stop').hidden = !busy;
     $('chat').classList.toggle('busy', busy);
     hooks.onStatus(next);
+    if (next !== 'starting' && onStarted) {
+      onStarted();
+      onStarted = null;
+    }
   }
+
+  // The answer to a start can come before the events it sent; this resolves
+  // once they are in, so the saved messages are drawn and the state is known.
+  let onStarted = null;
+  const started = () => new Promise((resolve) => {
+    if (state === 'starting') onStarted = resolve;
+    else resolve();
+  });
 
   // The folder a trust notice named, sent back with the yes so it can only
   // trust that folder.
@@ -332,11 +344,21 @@ const ChatPane = (() => {
     shown = ev.id;
   }
 
+  // The turn a look at the terminal's conversation drew last. The terminal may
+  // still have been answering it, so the next reading draws it again.
+  let tail = null; // { id, nodes }
+
   // Draws the saved turns the log does not have yet, above the line that
-  // marks where the chat goes on.
-  function onHistory(turns) {
+  // marks where the chat goes on; a look, which goes on with nothing, has none.
+  function onHistory(turns, { looking = false } = {}) {
     const log = logEl();
-    const line = log.lastElementChild;
+    const line = looking ? null : log.lastElementChild;
+    const redraw = tail;
+    tail = null;
+    if (turns && redraw) {
+      drawn.delete(redraw.id);
+      for (const n of redraw.nodes) n.remove();
+    }
     if (!turns) {
       log.insertBefore(el('div', 'chat-divider', 'Earlier messages could not be loaded'), line);
       return;
@@ -345,7 +367,11 @@ const ChatPane = (() => {
     // No turn in common: after a summary they are all new, otherwise the log
     // cannot be matched and the saved conversation replaces it.
     if (last < 0 && turns.length && !turns[0].note) log.replaceChildren();
-    for (const t of turns.slice(last + 1)) drawSaved(t);
+    for (const t of turns.slice(last + 1)) {
+      const before = log.childElementCount;
+      drawSaved(t);
+      if (looking) tail = { id: t.id, nodes: [...log.children].slice(before) };
+    }
     if (line) log.append(line);
     toBottom();
   }
@@ -361,6 +387,47 @@ const ChatPane = (() => {
     for (const ev of t.events) onEvent({ ...ev, turn });
     r.started = 0; // how long it took is not known
     onEvent({ type: 'turn-end', turn, ok: t.ok, interrupted: t.interrupted, error: t.error });
+  }
+
+  // While the terminal's program has the conversation, the chat only shows
+  // it. The first message sent here ends that program and goes on with it.
+  let held = false;
+  let lookSeq = 0; // a start, or a later look, outdates a look still reading
+  const LATER = 'Messages from the terminal show here once you send one';
+  async function look() {
+    const seq = ++lookSeq;
+    const op = hooks.viewOp();
+    const outdated = () => seq !== lookSeq || op !== hooks.viewOp();
+    const running = await window.papyr.term.running();
+    if (outdated()) return;
+    if (!running) {
+      await start({ resume: 'latest' });
+      return;
+    }
+    held = true;
+    clearNotice();
+    detachReplies();
+    setState('ready');
+    showTerminalTurns(outdated).catch(console.error);
+  }
+
+  async function showTerminalTurns(outdated) {
+    const saved = await window.papyr.chat.peek();
+    if (outdated()) return;
+    const log = logEl();
+    if (!saved) {
+      if (!log.querySelector('.later')) log.append(el('div', 'chat-divider later', LATER));
+      toBottom();
+      return;
+    }
+    if (!saved.id || !saved.turns) return;
+    if (saved.id !== shown) {
+      replies = new Map();
+      drawn.clear();
+      log.replaceChildren();
+      shown = saved.id;
+    }
+    onHistory(saved.turns, { looking: true });
   }
 
   // ---- events ------------------------------------------------------------
@@ -520,6 +587,22 @@ const ChatPane = (() => {
       hooks.openTerminal(text);
       return;
     }
+    // The message stays in the box, which takes no typing meanwhile, until
+    // the conversation is the chat's; then what is there is sent.
+    if (held) {
+      sending = true;
+      input().readOnly = true;
+      let taken = null;
+      try {
+        taken = await start({ resume: 'latest' });
+        if (taken?.ok) await started();
+      } finally {
+        sending = false;
+        input().readOnly = false;
+      }
+      if (taken?.ok) await send();
+      return;
+    }
     // A command stays first, so the agent still reads it as one. Only a skill
     // takes a passage as its words; another command's hint (a model, a
     // session name, compaction instructions) is no place for a quote, which
@@ -584,7 +667,9 @@ const ChatPane = (() => {
     closeMenu();
     input().focus();
     const seq = menuSeq;
-    const list = await window.papyr.chat.saved();
+    let list = await window.papyr.chat.saved();
+    // Codex lists its conversations only while it runs in the chat
+    if (!list && held && seq === menuSeq && (await start({ resume: 'latest' })).ok) list = await window.papyr.chat.saved();
     if (seq !== menuSeq) return;
     menuItems = (list || []).map((c) => ({ ...c, where: 'saved' }));
     drawMenu();
@@ -704,6 +789,8 @@ const ChatPane = (() => {
     lastTurn = 0;
     shown = null;
     drawn.clear();
+    tail = null;
+    commands = [];
     logEl().replaceChildren();
     chips = [];
     renderChips();
@@ -731,12 +818,14 @@ const ChatPane = (() => {
     r.list.querySelector(`[data-id="${CSS.escape(t.id)}"]`)?.replaceWith(stepLine(t));
   }
 
-  // resume: null for a fresh conversation (the log is cleared), 'latest' when
-  // coming back from the terminal, 'last' to restart the same session,
+  // resume: null for a fresh conversation (the log is cleared), 'latest' to
+  // take over the terminal's, 'last' to restart the same session,
   // 'picked' to go on with the saved conversation `session`.
   const DIVIDERS = { latest: 'Continued from the terminal', last: 'Restarted', picked: 'Resumed' };
   async function start({ resume = null, session = null } = {}) {
-    commands = [];
+    held = false;
+    lookSeq += 1;
+    logEl().querySelector('.later')?.remove();
     if (resume !== 'last') cameFrom = DIVIDERS[resume];
     if (!resume) {
       reset();
@@ -744,7 +833,9 @@ const ChatPane = (() => {
     } else {
       clearNotice();
       detachReplies();
-      if (logEl().childElementCount) logEl().append(el('div', 'chat-divider', DIVIDERS[resume]));
+      // A start cut short left its line; one is enough.
+      const last = logEl().lastElementChild;
+      if (last && !(last.matches('.chat-divider') && last.textContent === DIVIDERS[resume])) logEl().append(el('div', 'chat-divider', DIVIDERS[resume]));
     }
     setState('starting');
     return window.papyr.chat.start({ resume, session });
@@ -814,6 +905,7 @@ const ChatPane = (() => {
   return {
     init,
     start,
+    look,
     reset,
     addQuote,
     setAssistant,

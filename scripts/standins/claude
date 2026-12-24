@@ -1,3 +1,5 @@
 #!/bin/sh
-# Stand-in claude program for the end-to-end suite; see player.js.
+# Stand-in claude program for the end-to-end suite; see player.js. In a
+# terminal it stands in for the agent's own interface; see ../e2e-shell.sh.
+[ -t 0 ] && exec "$(dirname "$0")/../e2e-shell.sh" claude "$@"
 exec node "$(dirname "$0")/player.js" claude "$@"

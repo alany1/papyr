@@ -16,7 +16,7 @@ Claude Code assistant that can see every paper and note.
   steps fold into one line per reply, and the agent's permission requests appear inline
   with its own choices. **Chat | Terminal** in the header hands the same conversation to
   the agent's own terminal program (`claude --resume <id>` / `codex resume <id>`) and
-  back.
+  back; that program stays open while you look at the chat.
 
 The top bar carries the Library button, the open paper's collection and title, page
 controls, **Dark mode / Light mode**, **Quote**, and the shortcuts button. The one theme
@@ -171,7 +171,20 @@ into the editor live, and never clobber unsaved typing (you get a Reload / Keep 
   folder it names. Trusted folders are remembered across launches in config.json
   (`trustedFolders`, by real path); the terminal keeps Claude's own trust prompt. Codex is
   started in the folder and applies its own folder rules there, as in the terminal.
-- Coming back from the terminal, the chat shows the conversation the terminal was on: one
+- **One terminal is kept.** Showing the chat leaves the terminal's program running, a
+  half-typed line and a running reply included, and showing Terminal again starts nothing.
+  The first message sent in the chat ends that program, waits until it is gone and goes on
+  with its conversation, so the two never run at once; if the chat cannot start, or asks
+  whether you trust the folder, the message stays in the box. Terminal after that opens the
+  program again on the same conversation. New chat, Restart, a conversation picked with
+  `/resume`, another folder or assistant and closing the window end it too.
+- The terminal runs `claude` or `codex` directly, with the PATH and the variables your login
+  shell exports. Papyr reads those once per launch by running that shell off screen, and
+  again on Restart in the terminal; the chat gets only the PATH. The shell itself runs in the
+  terminal only when the program was not found, to say so.
+- Coming back from the terminal, the chat shows the conversation the terminal was on (with
+  Codex, which gives its messages only while it runs in the chat, from your first message
+  there, as does `/resume`, which then also ends the terminal's program): one
   picked there with `/resume` replaces the log with its own earlier messages, and questions
   asked there join a conversation already in the chat. After Claude Code has compacted a
   conversation, only the messages since then are shown. Scrolling up while a reply streams
@@ -201,10 +214,10 @@ app picks the new file up through its watcher.
   `PAPYR_SCREENSHOT_KIND=workspace` captures the workspace window instead; a run exits with
   status 2, before opening any window, when that target is unknown or no workspace is open.
 - `npm test` — runs the automated E2E suite against throwaway config + library dirs
-  and a stand-in terminal shell (safe while a real Papyr instance is running); exits
+  and a stand-in login shell and terminal (safe while a real Papyr instance is running); exits
   nonzero on failure. A `PAPYR_E2E` launch is refused unless its config, library and
   workspace folders are under the system temp folder and the stand-in shell is in use.
-  The chat view's suite (`src/main/e2e-chat.js`) runs after it, in four launches, against stand-in `claude`
+  The chat view's suite (`src/main/e2e-chat.js`) runs after it, in five launches, against stand-in `claude`
   and `codex` programs (`scripts/standins`) that replay sessions from
   `scripts/standins/fixtures`, so no test signs in or calls a model. The fixtures are
   written by `node scripts/standins/synthetic.js`, except `claude-recorded` and
