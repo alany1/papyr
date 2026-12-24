@@ -138,6 +138,9 @@ function create(send) {
       return driver.answer(own, choice);
     },
     interrupt: () => (driver ? driver.interrupt() : null),
+    // The folder's saved conversations, newest first: [{ id, title, at }], at
+    // in milliseconds; null when they could not be read.
+    saved: async () => (driver ? driver.saved().catch(() => null) : null),
     isRunning: () => driver !== null,
     sessionId: () => (driver && driver.sessionId()) || lastSession,
     forget() { lastSession = null; },

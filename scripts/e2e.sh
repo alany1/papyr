@@ -38,7 +38,7 @@ summary "$OUT" main
 # Chat view: three launches over one config, then one over its own. The first runs a conversation end
 # to end and leaves the terminal view chosen; the second checks that view is
 # remembered, with the chat set to list every step in the serif face; the
-# third takes /resume from the chat to the terminal and back.
+# third lists and picks earlier conversations with /resume.
 chat() {
   SHELL="$(cd "$(dirname "$0")" && pwd)/e2e-shell.sh" PAPYR_E2E_SHELL_EXIT_MS=500 PAPYR_E2E_PTY_LOG="$AGENTS/pty-$1.log" PAPYR_STANDIN_DIR="$AGENTS/$1" \
     PAPYR_USER_DATA="${2:-$CUD}" PAPYR_LIBRARY="$CLIB" PAPYR_WORKSPACE="$CWS" PAPYR_E2E="$OUT.chat-$1.json" \

@@ -380,7 +380,6 @@ function register(h) {
         cwd: config.folderKey(s.folder),
         command: commandOf(s),
         resume,
-        pick: Boolean(size && size.pick),
       });
     });
   });
@@ -391,7 +390,8 @@ function register(h) {
   // picked is never revived. Otherwise the chat starts fresh, or ('last',
   // 'trusted') goes on with the conversation it is on: the session it
   // reported, else the one its last start was handed (held through the trust
-  // prompt, Restart and a start cut short).
+  // prompt, Restart and a start cut short). 'picked' goes on with the saved
+  // conversation named by opts.session.
   ipcMain.handle('chat:start', (e, opts) => {
     const s = S(e);
     const want = opts && opts.resume;
@@ -399,7 +399,10 @@ function register(h) {
     s.chat.stop();
     // A fresh start (New chat) drops the old conversation at once, so
     // Terminal chosen before the new one is ready never resumes it.
-    if (!want) endConversation(s);
+    if (!want || want === 'picked') endConversation(s);
+    // Held at once, so Terminal chosen before the chat is ready takes the
+    // picked conversation too.
+    if (want === 'picked') s.held = String(opts.session);
     return exclusive(s, async (current) => {
       // 'latest' when the terminal never got to start (a quick reversal) is
       // the chat's own session again.
@@ -432,6 +435,8 @@ function register(h) {
     S(e).chat.stop();
     return { ok: true };
   });
+
+  ipcMain.handle('chat:saved', (e) => S(e).chat.saved());
 
   ipcMain.handle('chat:send', (e, text, opts) => {
     if (typeof text !== 'string' || !text.trim()) return { ok: false };

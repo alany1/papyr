@@ -50,6 +50,7 @@ contextBridge.exposeInMainWorld('papyr', {
   chat: {
     start: (opts) => ipcRenderer.invoke('chat:start', opts),
     stop: () => ipcRenderer.invoke('chat:stop'),
+    saved: () => ipcRenderer.invoke('chat:saved'),
     send: (text, opts) => ipcRenderer.invoke('chat:send', text, opts),
     answer: (id, choice) => ipcRenderer.invoke('chat:answer', id, choice),
     interrupt: () => ipcRenderer.invoke('chat:interrupt'),

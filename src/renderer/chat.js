@@ -29,7 +29,6 @@ const ChatPane = (() => {
       ['permissions', 'Review tool permissions'],
       ['model', 'Choose the model'],
       ['status', 'Account and session status'],
-      ['resume', 'Pick an earlier conversation'],
       ['rewind', 'Go back to an earlier point'],
       ['copy', 'Copy the last reply'],
       ['diff', 'Show uncommitted changes'],
@@ -41,12 +40,13 @@ const ChatPane = (() => {
       ['model', 'Choose the model'],
       ['config', 'Show the configuration'],
       ['status', 'Account and session status'],
-      ['resume', 'Pick an earlier conversation'],
       ['diff', 'Show the working tree diff'],
       ['logout', 'Sign out'],
       ['theme', 'Terminal colors'],
     ],
   };
+  // Papyr's own: lists the folder's saved conversations in the chat.
+  const RESUME = { name: 'resume', description: 'Pick an earlier conversation', where: 'chat' };
   const terminalOnly = (name) => (TERMINAL_COMMANDS[assistant] || []).some(([n]) => n === name);
 
   const $ = (id) => document.getElementById(id);
@@ -321,12 +321,13 @@ const ChatPane = (() => {
 
   let shown = null; // the conversation in the log, by the agent's own id
   const drawn = new Set(); // ids of its turns that are in the log
+  let cameFrom = ''; // what the line above a conversation new to the log says
 
   function onSession(ev) {
     if (ev.resumed && ev.id !== shown) {
       replies = new Map();
       drawn.clear();
-      logEl().replaceChildren(el('div', 'chat-divider', 'Continued from the terminal'));
+      logEl().replaceChildren(el('div', 'chat-divider', cameFrom));
     }
     shown = ev.id;
   }
@@ -505,6 +506,12 @@ const ChatPane = (() => {
     if (!text && chips.length === 0) return;
     if (sending || state === 'stopped' || state === 'starting') return;
     const slash = /^\/(\S+)(\s+\S[\s\S]*)?$/.exec(text);
+    if (slash && slash[1] === RESUME.name) {
+      input().value = '';
+      autosize();
+      openSaved();
+      return;
+    }
     const command = slash ? commands.find((c) => c.name === slash[1]) : null;
     if (slash && terminalOnly(slash[1]) && (!slash[2] || !command)) {
       input().value = '';
@@ -554,7 +561,7 @@ const ChatPane = (() => {
     const match = (name) => name.toLowerCase().startsWith(q);
     // A command both lists hold shows twice: in the chat with its arguments,
     // and in the terminal on its own.
-    const here = commands.filter((c) => match(c.name)).map((c) => ({ ...c, where: 'chat' }));
+    const here = [...commands.filter((c) => c.name !== RESUME.name), RESUME].filter((c) => match(c.name)).map((c) => ({ ...c, where: 'chat' }));
     const there = (TERMINAL_COMMANDS[assistant] || [])
       .filter(([name]) => match(name))
       .map(([name, description]) => ({ name, description, where: 'terminal' }));
@@ -567,19 +574,49 @@ const ChatPane = (() => {
     if (!m) return closeMenu();
     menuItems = menuEntries(m[1]);
     if (!menuItems.length) return closeMenu();
-    menuIndex = Math.min(menuIndex, menuItems.length - 1);
+    drawMenu();
+  }
+
+  // The earlier conversations, in the same menu. It opens once they are read,
+  // unless something else (typing, a new chat) closed the menu meanwhile.
+  let menuSeq = 0;
+  async function openSaved() {
+    closeMenu();
+    input().focus();
+    const seq = menuSeq;
+    const list = await window.papyr.chat.saved();
+    if (seq !== menuSeq) return;
+    menuItems = (list || []).map((c) => ({ ...c, where: 'saved' }));
+    drawMenu();
+    if (!menuItems.length) {
+      $('slash-menu').replaceChildren(el('div', 'slash-group', list ? 'No earlier conversations in this folder' : 'Earlier conversations could not be loaded'));
+    }
+  }
+
+  function savedWhen(at) {
+    const then = new Date(at);
+    const now = new Date();
+    if (then.toDateString() === now.toDateString()) return then.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return then.toLocaleDateString([], { month: 'short', day: 'numeric', ...(then.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+  }
+
+  const GROUPS = { chat: 'Commands', terminal: 'Opens the terminal', saved: 'Earlier conversations' };
+  function drawMenu() {
+    menuIndex = Math.max(0, Math.min(menuIndex, menuItems.length - 1));
     const menu = $('slash-menu');
     menu.replaceChildren();
     let group = null;
     menuItems.forEach((c, i) => {
       if (c.where !== group) {
         group = c.where;
-        menu.append(el('div', 'slash-group', group === 'chat' ? 'Commands' : 'Opens the terminal'));
+        menu.append(el('div', 'slash-group', GROUPS[group]));
       }
       const item = el('div', 'slash-item');
       item.setAttribute('role', 'option');
       item.setAttribute('aria-selected', String(i === menuIndex));
-      item.append(el('span', 'slash-name', `/${c.name}`), el('span', 'slash-desc', c.description || ''));
+      if (c.where === 'saved') {
+        item.append(el('span', 'slash-title', c.title || 'Untitled'), el('span', 'slash-term', c.id === shown ? 'Current' : savedWhen(c.at)));
+      } else item.append(el('span', 'slash-name', `/${c.name}`), el('span', 'slash-desc', c.description || ''));
       if (c.where === 'terminal') item.append(el('span', 'slash-term', '↗'));
       item.addEventListener('mousedown', (e) => {
         e.preventDefault();
@@ -595,6 +632,7 @@ const ChatPane = (() => {
   }
 
   function closeMenu() {
+    menuSeq += 1;
     $('slash-menu').hidden = true;
     menuItems = [];
     menuIndex = 0;
@@ -604,7 +642,11 @@ const ChatPane = (() => {
     const c = menuItems[i];
     if (!c) return;
     closeMenu();
-    if (c.where === 'terminal') {
+    if (c.where === 'saved') {
+      if (c.id !== shown) start({ resume: 'picked', session: c.id }).catch(console.error);
+      return;
+    }
+    if (c.where === 'terminal' || c.name === RESUME.name) {
       input().value = `/${c.name}`;
       send();
       return;
@@ -619,7 +661,7 @@ const ChatPane = (() => {
     if (menuOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault();
       menuIndex = (menuIndex + (e.key === 'ArrowDown' ? 1 : -1) + menuItems.length) % menuItems.length;
-      updateMenu();
+      drawMenu();
       return;
     }
     if (menuOpen && (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey))) {
@@ -690,19 +732,22 @@ const ChatPane = (() => {
   }
 
   // resume: null for a fresh conversation (the log is cleared), 'latest' when
-  // coming back from the terminal, 'last' to restart the same session.
-  async function start({ resume = null } = {}) {
+  // coming back from the terminal, 'last' to restart the same session,
+  // 'picked' to go on with the saved conversation `session`.
+  const DIVIDERS = { latest: 'Continued from the terminal', last: 'Restarted', picked: 'Resumed' };
+  async function start({ resume = null, session = null } = {}) {
     commands = [];
+    if (resume !== 'last') cameFrom = DIVIDERS[resume];
     if (!resume) {
       reset();
       logEl().append(el('div', 'chat-divider', `New chat in ${folderName}`));
     } else {
       clearNotice();
       detachReplies();
-      if (logEl().childElementCount) logEl().append(el('div', 'chat-divider', resume === 'latest' ? 'Continued from the terminal' : 'Restarted'));
+      if (logEl().childElementCount) logEl().append(el('div', 'chat-divider', DIVIDERS[resume]));
     }
     setState('starting');
-    return window.papyr.chat.start({ resume });
+    return window.papyr.chat.start({ resume, session });
   }
 
   // where: { paper, page } when the quote came from a page of a paper.
@@ -740,7 +785,10 @@ const ChatPane = (() => {
       updateMenu();
     });
     input().addEventListener('keydown', onKey);
-    input().addEventListener('blur', () => setTimeout(closeMenu, 100));
+    // Not when focus came straight back, as when Send opened the list.
+    input().addEventListener('blur', () => setTimeout(() => {
+      if (document.activeElement !== input()) closeMenu();
+    }, 100));
     $('chat-send').addEventListener('click', send);
     $('chat-stop').addEventListener('click', () => window.papyr.chat.interrupt());
     $('chat-notice-terminal').addEventListener('click', () => hooks.openTerminal(null));

@@ -1,0 +1,13 @@
+{"d":"in","m":{"id":1,"method":"initialize","params":{}}}
+{"d":"out","m":{"id":1,"result":{"userAgent":"codex/0.179.0"}}}
+{"d":"in","m":{"method":"initialized"}}
+{"d":"in","m":{"id":2,"method":"account/read","params":{}}}
+{"d":"out","m":{"id":2,"result":{"account":{"type":"chatgpt","email":"user@example.com","planType":"plus"},"requiresOpenaiAuth":true}}}
+{"d":"in","m":{"id":3,"method":"thread/start","params":{}}}
+{"d":"out","m":{"id":3,"result":{"thread":{"id":"0199a213-0000-7000-8000-000000000005","cwd":"/tmp/papyr-fixture"},"model":"codex-model","approvalPolicy":"on-request","cwd":"/tmp/papyr-fixture"}}}
+{"d":"in","m":{"id":4,"method":"skills/list","params":{}}}
+{"d":"out","m":{"id":4,"result":{"data":[{"cwd":"/tmp/papyr-fixture","skills":[],"errors":[]}]}}}
+{"d":"in","m":{"id":5,"method":"thread/list","params":{}}}
+{"d":"out","m":{"id":5,"result":{"data":[{"id":"0199a213-0000-7000-8000-0000000000bb","source":"appServer","preview":"Earlier question 1","name":null,"cwd":"/tmp/papyr-fixture","modelProvider":"openai","ephemeral":false,"updatedAt":1766500000,"turns":[]}],"nextCursor":"page-2"}}}
+{"d":"in","m":{"id":6,"method":"thread/list","params":{}}}
+{"d":"out","m":{"id":6,"result":{"data":[{"id":"0199a213-0000-7000-8000-0000000000cc","source":"cli","preview":"Asked in the terminal","name":null,"cwd":"/tmp/papyr-fixture","modelProvider":"openai","ephemeral":false,"updatedAt":1766400000,"turns":[]}],"nextCursor":null}}}

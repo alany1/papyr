@@ -8,8 +8,8 @@
 //   first   a fresh config: chat is the default view, a conversation runs end
 //           to end, the terminal takes it over and hands it back
 //   second  the same config relaunched: the remembered view and a fresh chat
-//   resume  the same config: /resume from the chat, and conversations that
-//           cannot be resumed
+//   resume  the same config: /resume lists the folder's conversations in the
+//           chat, and conversations that cannot be resumed
 //   history a fresh config: a conversation picked in the terminal shows its
 //           earlier messages in the chat, with Claude and with Codex
 //
@@ -158,9 +158,29 @@ async function run(win) {
   const agentTexts = () => js(`[...document.querySelectorAll('#chat-log .msg.agent .md')].map((m) => m.textContent)`);
   const viewerFrame = () => win.webContents.mainFrame.frames.find((f) => f.url.includes('pdfviewer/viewer.html'));
 
-  // Intent (the user's report): /resume typed in a new chat opens the
-  // terminal ready to pick a conversation, with no "No conversation found"
-  // there or back in Chat, and Chat goes on with the picked one.
+  // What Claude Code leaves on disk for one session in the library folder.
+  // entrypoint: 'cli' from the terminal, 'sdk-ts' from the chat.
+  const savedSession = (sessionId, entrypoint) => {
+    const dir = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', libraryDir.replace(/[^a-zA-Z0-9]/g, '-'));
+    const file = path.join(dir, `${sessionId}.jsonl`);
+    const saved = [];
+    return {
+      row: (type, content, uuid = `11111111-0000-4000-8000-${String(saved.length + 1).padStart(12, '0')}`) => saved.push({ type, sessionId, cwd: libraryDir, entrypoint,
+        uuid, parentUuid: saved.length ? saved[saved.length - 1].uuid : null, isSidechain: false, timestamp: new Date().toISOString(),
+        message: type === 'user' ? { role: 'user', content } : { id: `msg_e${saved.length}`, type: 'message', role: 'assistant', model: 'claude-model', content } }),
+      save: (at = new Date()) => {
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(file, `${saved.map((r) => JSON.stringify(r)).join('\n')}\n`);
+        fs.utimesSync(file, at, at);
+      },
+    };
+  };
+
+  // Intent (the user's choice): /resume typed in the chat lists every saved
+  // conversation in the open folder there, those started in the terminal and
+  // those held only in the chat, and opens the picked one in the chat with
+  // no switch to the terminal. Intent (the user's earlier report): no "No
+  // conversation found" in either view.
   const runResume = async () => {
     const newChat = async (agent, mode = '') => {
       setMode(mode);
@@ -192,12 +212,83 @@ async function run(win) {
     check('Terminal from a new chat never resumes a session Claude has not saved', /exec claude;/.test(early), early);
     await openChat('claude');
     await ready();
+
+    const list = () => js(`(() => { const m = document.getElementById('slash-menu');
+      return { open: !m.hidden, heads: [...m.querySelectorAll('.slash-group')].map((n) => n.textContent), titles: [...m.querySelectorAll('.slash-title')].map((n) => n.textContent),
+        at: [...m.querySelectorAll('.slash-item')].findIndex((n) => n.getAttribute('aria-selected') === 'true'), notes: [...m.querySelectorAll('.slash-term')].map((n) => n.textContent),
+        typed: document.getElementById('chat-input').value, chat: document.getElementById('term-pane').classList.contains('view-chat') }; })()`);
+    const openList = async (act = () => say('/resume')) => {
+      await act();
+      await waitFor(`!document.getElementById('slash-menu').hidden && !document.querySelector('#slash-menu .slash-name')`);
+      return list();
+    };
+    const asked = () => js(`[...document.querySelectorAll('#chat-log .msg.user')].map((n) => n.textContent.trim())`);
+    const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+
     await newChat('claude', 'announced');
-    const typedBefore = ptyTyped();
-    const picking = await terminalFrom(() => say('/resume'));
-    check('/resume in a new chat opens a fresh Claude terminal already on its /resume list', /exec claude \/resume;/.test(picking), picking);
+    const none = await openList();
+    check('/resume with nothing saved says so', none.open && same(none.heads, ['No earlier conversations in this folder']) && !none.titles.length, JSON.stringify(none));
+    await press('Escape');
+
+    const IN_CHAT = 'c3d4e5f6-0000-4000-8000-0000000000c1';
+    const IN_TERMINAL = 'c3d4e5f6-0000-4000-8000-0000000000c2';
+    for (const [id, entrypoint, question, at] of [
+      [IN_CHAT, 'sdk-ts', 'Why mask so many patches?', new Date(2025, 10, 3)],
+      [IN_TERMINAL, 'cli', 'Summarize the method section', new Date(2025, 10, 4)],
+    ]) {
+      const s = savedSession(id, entrypoint);
+      s.row('user', question);
+      s.row('assistant', [{ type: 'text', text: `Answer to: ${question}` }]);
+      s.save(at);
+    }
+    const terminals = ptyCmds().length;
+    const both = ['Summarize the method section', 'Why mask so many patches?'];
+    let shownList = await openList();
+    check('/resume lists conversations from the terminal and from the chat, newest first, in the chat',
+      shownList.open && shownList.chat && same(shownList.titles, both) && shownList.at === 0, JSON.stringify(shownList));
+    await capture('chat-resume-list-claude');
+    check('/resume is not left typed and unsent', shownList.typed === '', shownList.typed);
+    await press('Escape');
+    check('Esc closes the list and leaves the chat as it was', !(await list()).open && await status() === 'Ready');
+
+    setMode('');
+    const beforePick = starts('claude').length;
+    await openList();
+    await press('ArrowDown');
+    await press('Enter');
+    check('picking a conversation held only in the chat opens it there with its messages', await waitUntil(() => starts('claude').length === beforePick + 1)
+      && resumes(starts('claude')[beforePick], IN_CHAT) && await ready() && same(await asked(), ['Why mask so many patches?']), `${JSON.stringify(starts('claude')[beforePick])} :: ${JSON.stringify(await asked())}`);
+    await capture('chat-resume-picked-claude');
+
+    // Opened with the Send button, whose click takes the focus for a moment.
+    shownList = await openList(async () => {
+      const at = await js(`(() => { document.getElementById('chat-input').value = '/resume';
+        const b = document.getElementById('chat-send').getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }; })()`);
+      for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, ...at, button: 'left', clickCount: 1 });
+    });
+    await sleep(300);
+    shownList = await list();
+    check('the list stays open after the Send button and marks the open conversation', shownList.open && shownList.notes[1] === 'Current' && shownList.notes[0] !== 'Current', JSON.stringify(shownList));
+    await press('ArrowDown');
+    await press('Enter');
     await sleep(500);
-    check('/resume is not left typed and unsent', ptyTyped() === typedBefore, JSON.stringify(ptyTyped().slice(typedBefore.length)));
+    check('picking the open conversation restarts nothing', !(await list()).open && starts('claude').length === beforePick + 1 && await status() === 'Ready');
+
+    await openList();
+    await js(`document.querySelector('#slash-menu .slash-item').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))`);
+    check('a click opens the conversation from the terminal in the chat', await waitUntil(() => starts('claude').length === beforePick + 2)
+      && resumes(starts('claude')[beforePick + 1], IN_TERMINAL) && await ready() && same(await asked(), ['Summarize the method section']), JSON.stringify(await asked()));
+    check('no terminal starts for /resume', ptyCmds().length === terminals, ptyCmds().slice(terminals).join(' | '));
+
+    // Terminal chosen at once after a pick takes the picked conversation,
+    // not the one before it.
+    await openList();
+    const quick = await terminalFrom(() => js(`(() => {
+      const items = document.querySelectorAll('#slash-menu .slash-item');
+      items[1].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      document.getElementById('view-term').click();
+    })()`));
+    check('Terminal right after a pick opens the picked conversation', quick.includes(`exec claude --resume ${IN_CHAT};`), quick);
     await openChat('claude');
     await ready();
 
@@ -236,15 +327,33 @@ async function run(win) {
     await js(`document.getElementById('assistant-confirm-yes').click()`);
     await waitUntil(() => starts('codex').length === 1);
     await ready();
-    const picker = await terminalFrom(() => say('/resume'));
-    check('/resume in a new Codex chat opens Codex on its list of conversations', /exec codex \$alone resume;/.test(picker), picker);
+    const failed = await openList();
+    check('a list Codex cannot give says so', failed.open && same(failed.heads, ['Earlier conversations could not be loaded']), JSON.stringify(failed));
+    await press('Escape');
+    await newChat('codex', 'saved');
+    const codexTerminals = ptyCmds().length;
+    const threads = await openList();
+    const wanted = libraryLog('codex').filter((e) => e.in && e.in.method === 'thread/list').slice(-2).map((e) => e.in.params);
+    check('/resume in a new Codex chat lists its conversations there, every page', threads.open && threads.chat
+      && same(threads.titles, ['Earlier question 1', 'Asked in the terminal']) && wanted[1].cursor === 'page-2', JSON.stringify([threads, wanted]));
+    check('Codex is asked for the open folder\'s conversations from the terminal and the chat, under any provider', wanted.length === 2 && wanted.every((p) => p.cwd === libraryDir
+      && ['cli', 'appServer'].every((k) => p.sourceKinds.includes(k)) && same(p.modelProviders, [])), JSON.stringify(wanted));
+    await capture('chat-resume-list-codex');
+    setMode('picked');
+    await press('Enter');
+    check('a conversation picked for Codex opens in the chat with its messages', await waitFor(`document.querySelectorAll('#chat-log .msg.user').length === 10`)
+      && libraryLog('codex').filter((e) => e.in && e.in.method === 'thread/resume').pop().in.params.threadId === '0199a213-0000-7000-8000-0000000000bb'
+      && await ready() && ptyCmds().length === codexTerminals, JSON.stringify(await asked()));
+
+    await newChat('codex');
+    const picker = await terminalFrom(openTerminal);
     const picked = '0199a213-0000-7000-8000-000000000001';
     fs.writeFileSync(`${ptyLog}.open.${picker.split(' ')[0]}`, picked);
     await sleep(1000);
     setMode('resumed');
     await openChat('codex');
     const askedFor = () => libraryLog('codex').filter((e) => e.in && e.in.method === 'thread/resume').map((e) => e.in.params.threadId);
-    check('Chat goes on with the conversation picked in Codex\'s list', await waitUntil(() => askedFor().length === 1) && askedFor()[0] === picked
+    check('Chat goes on with the conversation picked in Codex\'s list', await waitUntil(() => askedFor().length === 2) && askedFor()[1] === picked
       && await ready(), JSON.stringify(askedFor()));
 
     // Codex's shared background server keeps a conversation locked for a
@@ -289,8 +398,7 @@ async function run(win) {
         const toTerminal = async (command) => {
           const before = ptyCmds().length;
           await say(command);
-          // /resume is part of the launch, not typed (the resume launch checks it)
-          await waitUntil(() => ptyCmds().length === before + 1 && (command === '/resume' || ptyTyped().endsWith(command)));
+          await waitUntil(() => ptyCmds().length === before + 1 && ptyTyped().endsWith(command));
         };
         const toChat = async () => {
           const before = starts(agent).length;
@@ -300,7 +408,7 @@ async function run(win) {
         await say('A question in the first conversation');
         await waitFor(`!!${lastReply} && !${lastReply}.classList.contains('streaming')`, 8000);
         await ready();
-        await toTerminal('/resume');
+        await toTerminal('/status');
         picked();
         check(`${agent}: the chat takes over the conversation picked in the terminal`, await toChat() && resumed(), JSON.stringify(readLog(agent).slice(-6)));
         await waitFor(`document.querySelectorAll('#chat-log .msg.user').length === ${QUESTIONS}`, 3000);
@@ -342,17 +450,9 @@ async function run(win) {
       await ready();
       // what the terminal's claude leaves on disk for the picked session
       const PICKED = 'c3d4e5f6-0000-4000-8000-0000000000bb';
-      const projectDir = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', libraryDir.replace(/[^a-zA-Z0-9]/g, '-'));
       const passage = fs.readFileSync(path.join(STANDINS, 'fixtures', 'claude-recorded.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l).m)
         .find((m) => m.type === 'assistant' && m.message.content[0].type === 'text' && m.message.content[0].text.length > 400).message.content[0].text;
-      const saved = [];
-      const row = (type, content, uuid = `11111111-0000-4000-8000-${String(saved.length + 1).padStart(12, '0')}`) => saved.push({ type, sessionId: PICKED, cwd: libraryDir,
-        uuid, parentUuid: saved.length ? saved[saved.length - 1].uuid : null, isSidechain: false, timestamp: new Date().toISOString(),
-        message: type === 'user' ? { role: 'user', content } : { id: `msg_e${saved.length}`, type: 'message', role: 'assistant', model: 'claude-model', content } });
-      const save = () => {
-        fs.mkdirSync(projectDir, { recursive: true });
-        fs.writeFileSync(path.join(projectDir, `${PICKED}.jsonl`), `${saved.map((r) => JSON.stringify(r)).join('\n')}\n`);
-      };
+      const { row, save } = savedSession(PICKED, 'cli');
       await checkAgent('claude', {
         step: 'Read 1 file',
         resumed: () => resumes(starts('claude')[1], PICKED),

@@ -1061,6 +1061,7 @@ body.pane-dragging, body.pane-dragging * { cursor: grabbing !important; }
 .slash-item { display: flex; align-items: baseline; gap: 10px; padding: 5px 8px; border-radius: 6px; font-size: 13px; cursor: pointer; }
 .slash-item:hover, .slash-item[aria-selected="true"] { background: var(--sel); }
 .slash-name { flex: none; font: 600 13px var(--font-mono); color: var(--accent); }
+.slash-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .slash-desc { color: var(--mid); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .slash-term { margin-left: auto; color: var(--faint); flex: none; }
 

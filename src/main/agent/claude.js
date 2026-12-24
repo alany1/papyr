@@ -339,6 +339,14 @@ function create({ bin, env, cwd, resume, emit }) {
     return r.fallback || null;
   }
 
+  // Every session saved for this folder, newest first. The SDK includes the
+  // ones held through it (this chat's own), which Claude Code's /resume hides.
+  async function saved() {
+    const { listSessions } = await import('@anthropic-ai/claude-agent-sdk');
+    const list = await listSessions({ dir: cwd, includeWorktrees: false });
+    return list.map((x) => ({ id: x.sessionId, title: x.summary, at: x.lastModified })).sort((a, b) => b.at - a.at);
+  }
+
   async function start() {
     emit({ type: 'status', state: 'starting' });
     const { query, getSessionMessages } = await import('@anthropic-ai/claude-agent-sdk');
@@ -436,7 +444,7 @@ function create({ bin, env, cwd, resume, emit }) {
     });
   }
 
-  return { start, send, answer, interrupt, stop, sessionId: () => sessionId, isBusy: () => busy };
+  return { start, saved, send, answer, interrupt, stop, sessionId: () => sessionId, isBusy: () => busy };
 }
 
 module.exports = { create, describeTool, alwaysLabel };
