@@ -333,10 +333,10 @@ function register(h) {
   // One conversation, two views: the terminal and the chat never run at once.
   // Showing the chat leaves the terminal's program running, with the
   // conversation; the first message sent there starts the chat, which takes
-  // it over. Starting either stops whatever runs at once; then, one step at a time
-  // per window, the session to resume is chosen, the other process is waited
-  // out and the new one starts. Only the newest request starts anything: a
-  // later view request, a folder or assistant change or the window closing
+  // it over. Starting either stops whatever runs at once; then, one step at a
+  // time per window, the session to resume is chosen, the other process is
+  // waited out and the new one starts. Only the newest request starts anything:
+  // a later view request, a folder or assistant change or the window closing
   // makes every earlier one that has not started yet give up.
   const exclusive = (s, fn) => {
     const seq = (s.viewSeq = (s.viewSeq || 0) + 1);
