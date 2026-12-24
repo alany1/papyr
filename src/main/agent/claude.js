@@ -133,6 +133,36 @@ function savedTurns(messages) {
   return turns;
 }
 
+// What Claude Code saved for a folder, read without starting it: the chat's
+// own driver uses these, and so does the chat view while the terminal's
+// program has the conversation.
+
+// r is an id, or { since, fallback }: this folder's newest session
+// (not a sibling worktree's) if it changed after `since` (the terminal
+// worked on it), else `fallback`.
+async function resumeId(r, cwd) {
+  if (!r || typeof r === 'string') return r || null;
+  const { listSessions } = await import('@anthropic-ai/claude-agent-sdk');
+  const list = await listSessions({ dir: cwd, limit: 5, includeWorktrees: false }).catch(() => []);
+  const newest = list.sort((a, b) => b.lastModified - a.lastModified)[0];
+  if (newest && newest.lastModified >= r.since) return newest.sessionId;
+  return r.fallback || null;
+}
+
+// Every session saved for this folder, newest first. The SDK includes the
+// ones held through it (this chat's own), which Claude Code's /resume hides.
+async function saved(cwd) {
+  const { listSessions } = await import('@anthropic-ai/claude-agent-sdk');
+  const list = await listSessions({ dir: cwd, includeWorktrees: false });
+  return list.map((x) => ({ id: x.sessionId, title: x.summary, at: x.lastModified })).sort((a, b) => b.at - a.at);
+}
+
+// The turns of a 'history' event, null when unreadable.
+async function history(id, cwd) {
+  const { getSessionMessages } = await import('@anthropic-ai/claude-agent-sdk');
+  return getSessionMessages(id, { dir: cwd }).then(savedTurns).catch(() => null);
+}
+
 const DECLINED = {
   superseded: 'The user sent a new message instead of answering.',
   interrupted: 'The user stopped the reply instead of answering.',
@@ -327,30 +357,10 @@ function create({ bin, env, cwd, resume, emit }) {
     hint: c.argumentHint || '',
   }));
 
-  // resume is an id, or { since, fallback }: this folder's newest session
-  // (not a sibling worktree's) if it changed after `since` (the terminal
-  // worked on it), else `fallback`.
-  async function resumeId(r) {
-    if (!r || typeof r === 'string') return r || null;
-    const { listSessions } = await import('@anthropic-ai/claude-agent-sdk');
-    const list = await listSessions({ dir: cwd, limit: 5, includeWorktrees: false }).catch(() => []);
-    const newest = list.sort((a, b) => b.lastModified - a.lastModified)[0];
-    if (newest && newest.lastModified >= r.since) return newest.sessionId;
-    return r.fallback || null;
-  }
-
-  // Every session saved for this folder, newest first. The SDK includes the
-  // ones held through it (this chat's own), which Claude Code's /resume hides.
-  async function saved() {
-    const { listSessions } = await import('@anthropic-ai/claude-agent-sdk');
-    const list = await listSessions({ dir: cwd, includeWorktrees: false });
-    return list.map((x) => ({ id: x.sessionId, title: x.summary, at: x.lastModified })).sort((a, b) => b.at - a.at);
-  }
-
   async function start() {
     emit({ type: 'status', state: 'starting' });
-    const { query, getSessionMessages } = await import('@anthropic-ai/claude-agent-sdk');
-    const id = await resumeId(resume);
+    const { query } = await import('@anthropic-ai/claude-agent-sdk');
+    const id = await resumeId(resume, cwd);
     if (closed) return;
     const options = {
       cwd,
@@ -374,7 +384,7 @@ function create({ bin, env, cwd, resume, emit }) {
       options.resume = id;
       sessionId = id;
       emit({ type: 'session', id, resumed: true });
-      const turns = await getSessionMessages(id, { dir: cwd }).then(savedTurns).catch(() => null);
+      const turns = await history(id, cwd);
       if (closed) return;
       emit({ type: 'history', turns });
     }
@@ -444,7 +454,7 @@ function create({ bin, env, cwd, resume, emit }) {
     });
   }
 
-  return { start, saved, send, answer, interrupt, stop, sessionId: () => sessionId, isBusy: () => busy };
+  return { start, saved: () => saved(cwd), send, answer, interrupt, stop, sessionId: () => sessionId, isBusy: () => busy };
 }
 
-module.exports = { create, describeTool, alwaysLabel };
+module.exports = { create, describeTool, alwaysLabel, files: { resumeId, saved, history } };

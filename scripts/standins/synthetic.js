@@ -246,11 +246,17 @@ const MAKERS = {
     OUT({ id: 3, result: { thread: { id: '0199a213-0000-7000-8000-000000000005', cwd: W }, model: 'codex-model', approvalPolicy: 'on-request', cwd: W } });
     IN({ id: 4, method: 'skills/list', params: {} });
     OUT({ id: 4, result: { data: [{ cwd: W, skills: [], errors: [] }] } });
-    const thread = (id, source, preview, updatedAt) => ({ id, source, preview, name: null, cwd: W, modelProvider: 'openai', ephemeral: false, updatedAt, turns: [] });
-    IN({ id: 5, method: 'thread/list', params: {} });
-    OUT({ id: 5, result: { data: [thread('0199a213-0000-7000-8000-0000000000bb', 'appServer', 'Earlier question 1', 1766500000)], nextCursor: 'page-2' } });
-    IN({ id: 6, method: 'thread/list', params: {} });
-    OUT({ id: 6, result: { data: [thread('0199a213-0000-7000-8000-0000000000cc', 'cli', 'Asked in the terminal', 1766400000)], nextCursor: null } });
+    codexLists();
+  },
+  // the same after taking over the thread the terminal said it had open
+  'codex-resumed-saved': () => {
+    const T = '0199a213-0000-7000-8000-000000000001';
+    codexOpen();
+    IN({ id: 3, method: 'thread/resume', params: {} });
+    OUT({ id: 3, result: { thread: { id: T, cwd: W }, model: 'codex-model', approvalPolicy: 'on-request', cwd: W } });
+    IN({ id: 4, method: 'thread/read', params: {} });
+    OUT({ id: 4, result: { thread: { id: T, cwd: W, turns: [] } } });
+    codexLists();
   },
   'codex-rejected': () => {
     // a first message Codex refuses: the thread is never saved
@@ -356,6 +362,15 @@ function codexPicked(turns) {
   OUT({ method: 'turn/started', params: { threadId: T, turn: { id: 't30', status: 'inProgress', items: [] } } });
   OUT({ method: 'item/completed', params: { threadId: T, turnId: 't30', item: { type: 'agentMessage', id: 'm30', text: 'Answered in the chat.' } } });
   OUT({ method: 'turn/completed', params: { threadId: T, turn: { id: 't30', status: 'completed', items: [], error: null } } });
+}
+
+// the folder's threads, on two pages
+function codexLists() {
+  const thread = (id, source, preview, updatedAt) => ({ id, source, preview, name: null, cwd: W, modelProvider: 'openai', ephemeral: false, updatedAt, turns: [] });
+  IN({ id: 5, method: 'thread/list', params: {} });
+  OUT({ id: 5, result: { data: [thread('0199a213-0000-7000-8000-0000000000bb', 'appServer', 'Earlier question 1', 1766500000)], nextCursor: 'page-2' } });
+  IN({ id: 6, method: 'thread/list', params: {} });
+  OUT({ id: 6, result: { data: [thread('0199a213-0000-7000-8000-0000000000cc', 'cli', 'Asked in the terminal', 1766400000)], nextCursor: null } });
 }
 
 function codexOpen() {

@@ -34,7 +34,7 @@ const modeFile = path.join(dir, 'mode');
 const mode = fs.existsSync(modeFile) ? fs.readFileSync(modeFile, 'utf8').trim() : '';
 const fixture = path.join(__dirname, 'fixtures', `${agent}${mode ? `-${mode}` : ''}.jsonl`);
 const script = fs.readFileSync(fixture, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
-log({ start: true, args, cwd: process.cwd(), mode, at: Date.now() });
+log({ start: true, args, cwd: process.cwd(), mode, at: Date.now(), exported: process.env.PAPYR_E2E_EXPORTED || null });
 
 // What makes two client lines the same step.
 function shape(m) {

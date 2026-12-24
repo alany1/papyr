@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('papyr', {
   term: {
     start: (size) => ipcRenderer.invoke('pty:start', size),
     kill: () => ipcRenderer.invoke('pty:kill'),
+    running: () => ipcRenderer.invoke('pty:running'),
     input: (data) => ipcRenderer.send('pty:input', data),
     resize: (size) => ipcRenderer.send('pty:resize', size),
     onData: (cb) => ipcRenderer.on('pty:data', (_e, data) => cb(data)),
@@ -51,6 +52,7 @@ contextBridge.exposeInMainWorld('papyr', {
     start: (opts) => ipcRenderer.invoke('chat:start', opts),
     stop: () => ipcRenderer.invoke('chat:stop'),
     saved: () => ipcRenderer.invoke('chat:saved'),
+    peek: () => ipcRenderer.invoke('chat:peek'),
     send: (text, opts) => ipcRenderer.invoke('chat:send', text, opts),
     answer: (id, choice) => ipcRenderer.invoke('chat:answer', id, choice),
     interrupt: () => ipcRenderer.invoke('chat:interrupt'),

@@ -20,9 +20,10 @@ CUD=$(mktemp -d)
 CLIB=$(mktemp -d)
 CWS=$(mktemp -d)
 HUD=$(mktemp -d)
+KUD=$(mktemp -d)
 AGENTS=$(mktemp -d)
 printf '# Notes\n' > "$CWS/notes.md"
-trap 'rm -rf "$UD" "$LIB" "$WS" "$CUD" "$CLIB" "$CWS" "$HUD" "$AGENTS"' EXIT
+trap 'rm -rf "$UD" "$LIB" "$WS" "$CUD" "$CLIB" "$CWS" "$HUD" "$KUD" "$AGENTS"' EXIT
 
 SHELL="$(cd "$(dirname "$0")" && pwd)/e2e-shell.sh" PAPYR_E2E_PTY_LOG="$UD/pty.log" PAPYR_E2E_SEEDED_DARK=1 PAPYR_USER_DATA="$UD" PAPYR_LIBRARY="$LIB" PAPYR_WORKSPACE="$WS" PAPYR_E2E="$OUT" npx electron .
 code=$?
@@ -35,7 +36,7 @@ summary() {
 }
 summary "$OUT" main
 
-# Chat view: three launches over one config, then one over its own. The first runs a conversation end
+# Chat view: three launches over one config, then two over their own. The first runs a conversation end
 # to end and leaves the terminal view chosen; the second checks that view is
 # remembered, with the chat set to list every step in the serif face; the
 # third lists and picks earlier conversations with /resume.
@@ -44,7 +45,7 @@ chat() {
     PAPYR_USER_DATA="${2:-$CUD}" PAPYR_LIBRARY="$CLIB" PAPYR_WORKSPACE="$CWS" PAPYR_E2E="$OUT.chat-$1.json" \
     PAPYR_E2E_SUITE=chat PAPYR_E2E_CHAT_PHASE="$1" npx electron .
 }
-mkdir -p "$AGENTS/first" "$AGENTS/second" "$AGENTS/resume" "$AGENTS/history"
+mkdir -p "$AGENTS/first" "$AGENTS/second" "$AGENTS/resume" "$AGENTS/history" "$AGENTS/kept"
 chat first
 c1=$?
 summary "$OUT.chat-first.json" "chat, first launch"
@@ -59,9 +60,12 @@ summary "$OUT.chat-second.json" "chat, second launch"
 chat resume
 c3=$?
 summary "$OUT.chat-resume.json" "chat, /resume"
-# The launch with a config of its own: earlier messages of a conversation
-# picked in the terminal.
+# The launches with a config of their own: earlier messages of a conversation
+# picked in the terminal, and one terminal kept across looks at Chat.
 chat history "$HUD"
 c4=$?
 summary "$OUT.chat-history.json" "chat, history launch"
-[ $code -eq 0 ] && [ $c1 -eq 0 ] && [ $c2 -eq 0 ] && [ $c3 -eq 0 ] && [ $c4 -eq 0 ]
+chat kept "$KUD"
+c5=$?
+summary "$OUT.chat-kept.json" "chat, kept terminal"
+[ $code -eq 0 ] && [ $c1 -eq 0 ] && [ $c2 -eq 0 ] && [ $c3 -eq 0 ] && [ $c4 -eq 0 ] && [ $c5 -eq 0 ]

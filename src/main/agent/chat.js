@@ -28,8 +28,8 @@
 // stopped driver's request can never answer a later driver's request that
 // happens to share its id.
 //
-// Only one driver runs per window; the terminal view waits for it to exit
-// before it resumes the same session in the pty (see ipc.js).
+// Only one driver runs per window, and never beside the terminal's program:
+// each waits for the other to exit before it resumes the session (see ipc.js).
 const locate = require('./locate');
 const claude = require('./claude');
 const codex = require('./codex');
@@ -147,4 +147,8 @@ function create(send) {
   };
 }
 
-module.exports = { create };
+// Reads an assistant's saved conversations without starting it, or null:
+// Codex gives its own only through a running Codex.
+const files = (assistant) => DRIVERS[assistant].files || null;
+
+module.exports = { create, files };
