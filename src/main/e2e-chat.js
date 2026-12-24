@@ -437,8 +437,9 @@ async function run(win) {
         && exported.join(' ') === 'from the shell' && starts(agent).every((e) => e.exported === null), exported.join(' '));
 
       // A command that needs the terminal is typed into the one still open.
+      const terminals = ptyCmds().length + 1;
       await toTerminal();
-      const terminals = ptyCmds().length;
+      await waitUntil(() => ptyCmds().length === terminals); // logged a moment after it runs
       await toChat();
       await say('/status');
       check(`${agent}: a terminal command from Chat is typed into the kept terminal`, await waitFor(`document.querySelector('#term .xterm-rows').textContent.includes('/status')`)
