@@ -36,6 +36,37 @@ function init(userDataDir) {
   return config;
 }
 
+const PAPERS_MD = `- \`papers/\` — the papers, as PDFs, all directly in this folder. The user sorts
+  them into folders, which are tags listed in \`.papyr/folders.json\` (see
+  "Folders" below), not directories.
+`;
+
+const NOTES_MD = `- \`notes/\` — one markdown note per paper, paired by shared file name:
+  \`papers/Foo.pdf\` ↔
+`;
+
+const RENAME_MD = `  \`papers/Old.pdf\` → \`New.pdf\` and \`notes/Old.md\` → \`notes/New.md\`. Rename
+  its entry in \`.papyr/folders.json\` too, so it keeps its folders.
+`;
+
+const FOLDERS_MD = `## Folders
+
+Folders are tags: a paper can be in several, and no folder holds the PDF.
+\`.papyr/folders.json\` is the only record of them:
+
+\`\`\`json
+{ "folders": ["Humanoid", "RL"], "papers": { "Foo": ["Humanoid", "RL"] } }
+\`\`\`
+
+- \`folders\` lists every folder. \`papers\` gives the folders of each paper, by
+  file name without \`.pdf\`. Names differing only in case are one folder.
+- To file a paper, or to add, rename or remove a folder, edit this file: change
+  only the entries you mean to and keep it valid JSON. The app's sidebar picks
+  it up live.
+- Leave every PDF directly in \`papers/\`. The app tags a PDF it finds in a
+  subfolder with that name and moves it back up.
+`;
+
 const INSTRUCTIONS_MD = `# Papyr Library
 
 This folder is a Papyr library — a research workspace the user drives from a
@@ -44,13 +75,7 @@ assistant CLI session running in the library root).
 
 ## Layout
 
-- \`papers/\` — the papers, as PDFs. One-level subfolders of \`papers/\` are
-  "collections" the user organizes papers into (e.g.
-  \`papers/world-models/Foo.pdf\`). You may create collections (mkdir) or move
-  PDFs between them if asked.
-- \`notes/\` — one markdown note per paper, paired by shared file name
-  regardless of collection: \`papers/<any collection>/Foo.pdf\` ↔
-  \`notes/Foo.md\`. A note is created automatically the first time its paper is
+${PAPERS_MD}${NOTES_MD}  \`notes/Foo.md\`. A note is created automatically the first time its paper is
   opened. Notes are always flat in \`notes/\` and may use LaTeX math
   (\`$...$\`, \`$$...$$\`) — the user's note pane renders markdown + KaTeX.
 - \`.papyr/state.json\` — maintained by the app. Its \`currentPaper\` and
@@ -61,6 +86,7 @@ assistant CLI session running in the library root).
   user has starred as to-read. If asked to star or unstar a paper, edit this
   file (rewrite the whole array); the app's sidebar picks it up live.
 
+${FOLDERS_MD}
 ## How to work here
 
 - To answer questions about a paper, read its PDF in \`papers/\`.
@@ -69,19 +95,52 @@ assistant CLI session running in the library root).
 - Cross-paper syntheses can be new standalone markdown files in \`notes/\`
   (they don't need a paired PDF).
 - To rename a paper, rename BOTH files together so the pairing survives:
-  \`papers/<collection>/Old.pdf\` → \`New.pdf\` and \`notes/Old.md\` → \`notes/New.md\`.
-- Never modify or delete the PDFs in \`papers/\` (renaming as above is fine).
+${RENAME_MD}- Never modify or delete the PDFs in \`papers/\` (renaming as above is fine).
 `;
 
-function ensureLibrary() {
-  fs.mkdirSync(path.join(config.libraryPath, 'papers'), { recursive: true });
-  fs.mkdirSync(path.join(config.libraryPath, 'notes'), { recursive: true });
-  fs.mkdirSync(path.join(config.libraryPath, '.papyr'), { recursive: true });
+// What earlier versions wrote about subfolders, with what replaces it.
+const STALE_INSTRUCTIONS = [
+  [`- \`papers/\` — the papers, as PDFs. One-level subfolders of \`papers/\` are
+  "collections" the user organizes papers into (e.g.
+  \`papers/world-models/Foo.pdf\`). You may create collections (mkdir) or move
+  PDFs between them if asked.
+`, PAPERS_MD],
+  [`- \`notes/\` — one markdown note per paper, paired by shared file name
+  regardless of collection: \`papers/<any collection>/Foo.pdf\` ↔
+`, NOTES_MD],
+  [`  \`papers/<collection>/Old.pdf\` → \`New.pdf\` and \`notes/Old.md\` → \`notes/New.md\`.
+`, RENAME_MD],
+];
+
+// Brings a library's own copy up to date without touching a line its owner
+// wrote: only papyr's old lines, still word for word as written, are replaced.
+// The section is added to a file that does not name the list yet, so once.
+function updatedInstructions(text) {
+  const described = text.includes('.papyr/folders.json');
+  for (const [stale, current] of STALE_INSTRUCTIONS) text = text.split(stale).join(current);
+  return described ? text : `${text.replace(/\n*$/, '\n')}\n${FOLDERS_MD}`;
+}
+
+function ensureLibrary(libraryPath = config.libraryPath) {
+  fs.mkdirSync(path.join(libraryPath, 'papers'), { recursive: true });
+  fs.mkdirSync(path.join(libraryPath, 'notes'), { recursive: true });
+  fs.mkdirSync(path.join(libraryPath, '.papyr'), { recursive: true });
   // Same workspace instructions for either assistant: claude reads CLAUDE.md,
   // codex reads AGENTS.md.
   for (const name of ['CLAUDE.md', 'AGENTS.md']) {
-    const file = path.join(config.libraryPath, name);
-    if (!fs.existsSync(file)) fs.writeFileSync(file, INSTRUCTIONS_MD);
+    const file = path.join(libraryPath, name);
+    if (!fs.existsSync(file)) {
+      fs.writeFileSync(file, INSTRUCTIONS_MD);
+      continue;
+    }
+    // A file that cannot be updated is left as it is; the library still opens.
+    try {
+      const text = fs.readFileSync(file, 'utf8');
+      const updated = updatedInstructions(text);
+      if (updated !== text) fs.writeFileSync(file, updated);
+    } catch (err) {
+      console.error(`Could not update ${name}:`, err.message);
+    }
   }
 }
 
@@ -241,6 +300,7 @@ function get() {
 }
 
 module.exports = {
+  ensureLibrary,
   agentView,
   folderKey,
   isTrustedFolder,

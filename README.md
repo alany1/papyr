@@ -18,7 +18,7 @@ Claude Code assistant that can see every paper and note.
   the agent's own terminal program (`claude --resume <id>` / `codex resume <id>`) and
   back; that program stays open while you look at the chat.
 
-The top bar carries the Library button, the open paper's collection and title, page
+The top bar carries the Library button, the open paper's folders and title, page
 controls, **Dark mode / Light mode**, **Quote**, and the shortcuts button. The one theme
 button switches the paper pages and every panel together, in both windows, and the choice
 is remembered across papers and launches (a dark-pages setting from an earlier version
@@ -73,7 +73,8 @@ npm start
 **Adding papers:** drag a PDF file (from Finder or a browser download), a direct PDF link,
 or an **arXiv abs/pdf link** straight into the window — links are downloaded in the app,
 arXiv papers are named by their actual title, and the imported paper opens immediately.
-Drop onto a collection header to file it there; anywhere else imports to the library root.
+Drop onto a folder in the Library to add the paper to it; anywhere else imports it into no
+folder.
 If the paper is **already in the library** — a byte-identical PDF under any name, or the same
 name with different contents (e.g. another version) — Papyr asks first: open the existing
 one, add it anyway as a separate paper, or cancel.
@@ -81,18 +82,26 @@ You can also just drop PDFs into `~/Papyr/papers/` in Finder — they appear in 
 ⇧⇥ shows and hides it; it starts hidden). With an empty library the paper pane offers
 **Choose PDF…** to import the first one. Click a paper to read it; its note opens beside it.
 The **search box** at the top of the sidebar filters the list as you type (matches paper
-and collection names across every group; ⇧⌘F jumps to it, Enter opens the top match, Esc clears).
-**Collections** are one-level subfolders of `papers/`: create one with "+ Collection"
-and drag papers between group headers to move them (notes stay flat in `notes/`, so moving
-a paper never orphans its note). Each header shows its paper count; click a header to
-fold/unfold the group (fold state persists; ⇧⌘T folds or expands them all at once),
-double-click one to rename the collection.
+and folder names across every group; ⇧⌘F jumps to it, Enter opens the top match, Esc clears).
+**Folders are tags**: a paper can be in several, and is listed and counted under each. Make one
+with "+ Folder", then drag it from the Library onto the open paper, or onto any paper's row, to
+add it; dragging a paper onto a folder adds it too, and it keeps its other folders. The open
+paper's folders sit in a row on top of it, each with an × that takes the paper out. Click a
+folder to fold/unfold it (fold state persists; ⇧⌘T folds or expands them all at once),
+double-click it to rename it, and hover it for the trash button, which asks first and removes the
+folder but none of its papers. A paper in no folder is listed under **Papers**.
+Every PDF sits directly in `papers/`; the folders live only in `.papyr/folders.json`, which the
+assistant can edit for you ("add this paper to RL"). A PDF found in a subfolder of `papers/` is
+tagged with that name and moved up. That is also how a library from an earlier version, where
+folders were subfolders, is brought over the first time it is opened;
+`.papyr/folders-before.json` keeps where each PDF was. If `folders.json` cannot be read, Papyr
+says so on the paper and leaves the file alone until it is fixed.
 **Double-click a paper to rename it** — its note renames with it, so the pairing never
 breaks (the assistant is told to rename in pairs too). **Hover a paper and click the trash button to
 delete it** — the paper and its note move to the system Trash together (recoverable).
 **Hover and click the star to star a paper** (e.g. mark it to-read) — starred papers keep
 a filled star in the sidebar and gather in a virtual **Starred** group on top of the list (papers stay
-in their real collections; drag a paper onto the Starred header to star it). Stars live
+in their folders; drag a paper onto the Starred header to star it). Stars live
 in `.papyr/stars.json` inside the library, follow renames, and the assistant can
 star/unstar for you ("star this paper"). Ask the assistant about the current paper or to
 synthesize across notes (e.g. "read papers/X.pdf and draft its note", "compare the three
@@ -202,9 +211,9 @@ into the editor live, and never clobber unsaved typing (you get a Reload / Keep 
   chat draws replies: `agentView.toolActivity` (`one-line-per-reply`, the default, or
   `every-step`) and `agentView.answerFont` (`sans`, the default, or `serif`).
 
-**Importing from the command line** (no app needed): `npm run import -- <arxiv-or-pdf-url> [collection]`
+**Importing from the command line** (no app needed): `npm run import -- <arxiv-or-pdf-url> [folder]`
 uses the same importer as drag-and-drop (arXiv title lookup, dedup) and prints the paper's
-path. Agents working in other repos use this to file papers into a collection; the running
+path. Agents working in other repos use this to add papers to a folder; the running
 app picks the new file up through its watcher.
 
 ## Development

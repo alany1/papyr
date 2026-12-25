@@ -111,7 +111,7 @@ function serveFile(abs, mime) {
   });
 }
 
-// papyr://app/papers/[<collection>/]<pdf> — PDFs from inside the library only.
+// papyr://app/papers/<pdf> — PDFs from inside the library only.
 // papyr://app/{pdfjs,pdfviewer}/… — the viewer's static assets.
 function handlePapyrRequest(request) {
   if (process.env.PAPYR_DEBUG) console.log('papyr:// request:', request.url);
@@ -122,7 +122,7 @@ function handlePapyrRequest(request) {
   }
   const [root, ...rest] = segments;
   if (root === 'papers') {
-    if (rest.length > 2) return new Response('Not found', { status: 404 });
+    if (rest.length > 1) return new Response('Not found', { status: 404 });
     const papersRoot = path.join(config.get().libraryPath, 'papers');
     const abs = path.resolve(papersRoot, ...rest);
     if (!abs.startsWith(papersRoot + path.sep) || !abs.toLowerCase().endsWith('.pdf')) {

@@ -145,13 +145,16 @@ function register(h) {
 
   ipcMain.handle('library:list', (e) => library.listPapers(S(e).folder));
 
-  ipcMain.handle('paper:move', async (e, relPath, targetCollection) => {
-    try {
-      return { ok: true, ...(await library.movePaper(S(e).folder, relPath, targetCollection)) };
-    } catch (err) {
-      return { ok: false, error: err.message };
-    }
-  });
+  for (const [channel, change] of [['paper:tag', library.tagPaper], ['paper:untag', library.untagPaper]]) {
+    ipcMain.handle(channel, async (e, base, folder) => {
+      try {
+        await change(S(e).folder, base, folder);
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err.message };
+      }
+    });
+  }
 
   ipcMain.handle('collection:create', async (e, name) => {
     try {
@@ -208,6 +211,9 @@ function register(h) {
       if (fs.existsSync(note)) await shell.trashItem(note);
       const stars = await library.loadStars(s.folder);
       if (stars.delete(base)) await library.saveStars(s.folder, stars);
+      // The paper is in the Trash by now: a list that cannot be edited only
+      // keeps a name nothing uses, and its own error is already on screen.
+      await library.dropPaperTags(s.folder, base).catch(console.error);
       return { ok: true, base };
     } catch (err) {
       return { ok: false, error: err.message };
@@ -221,7 +227,7 @@ function register(h) {
       global.__papyrLastDup = info; // the suite inspects what was detected
       return process.env.PAPYR_E2E_DUP || 'add';
     }
-    const where = info.existing.collection ? ` (in "${info.existing.collection}")` : '';
+    const where = info.existing.folders.length > 0 ? ` (in ${info.existing.folders.join(', ')})` : '';
     const prompt = info.sameContent
       ? {
           message: `"${info.base}" is already in your library`,
@@ -284,6 +290,27 @@ function register(h) {
   ipcMain.handle('collection:rename', async (e, oldName, newName) => {
     try {
       await library.renameCollection(S(e).folder, oldName, newName);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+
+  // Asks first, then takes the folder off its papers; no PDF is touched.
+  ipcMain.handle('collection:remove', async (e, name) => {
+    const s = S(e);
+    try {
+      const count = (await library.listPapers(s.folder)).papers.filter((p) => p.folders.includes(name)).length;
+      const { response } = await dialog.showMessageBox(s.win, {
+        type: 'warning',
+        buttons: ['Remove Folder', 'Cancel'],
+        defaultId: 0,
+        cancelId: 1,
+        message: `Remove the folder "${name}"?`,
+        detail: count === 0 ? 'It has no papers.' : `Its ${count === 1 ? '1 paper stays' : `${count} papers stay`} in your library.`,
+      });
+      if (response !== 0) return { ok: true, cancelled: true };
+      await library.removeCollection(s.folder, name);
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err.message };

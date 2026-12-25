@@ -20,15 +20,17 @@ contextBridge.exposeInMainWorld('papyr', {
   onFolderChanged: (cb) => ipcRenderer.on('folder:changed', (_e, payload) => cb(payload)),
   // Our bundled pdf.js viewer, loading the paper same-origin over papyr://
   pdfUrl: (relPath) => {
-    const fileUrl = `papyr://app/papers/${relPath.split('/').map(encodeURIComponent).join('/')}`;
+    const fileUrl = `papyr://app/papers/${encodeURIComponent(relPath)}`;
     return `papyr://app/pdfviewer/viewer.html?file=${encodeURIComponent(fileUrl)}`;
   },
-  movePaper: (relPath, targetCollection) => ipcRenderer.invoke('paper:move', relPath, targetCollection),
+  tagPaper: (base, folder) => ipcRenderer.invoke('paper:tag', base, folder),
+  untagPaper: (base, folder) => ipcRenderer.invoke('paper:untag', base, folder),
   renamePaper: (relPath, newBase) => ipcRenderer.invoke('paper:rename', relPath, newBase),
   deletePaper: (relPath) => ipcRenderer.invoke('paper:delete', relPath),
   setStarred: (base, starred) => ipcRenderer.invoke('paper:star', base, starred),
   createCollection: (name) => ipcRenderer.invoke('collection:create', name),
   renameCollection: (oldName, newName) => ipcRenderer.invoke('collection:rename', oldName, newName),
+  removeCollection: (name) => ipcRenderer.invoke('collection:remove', name),
   importFiles: (paths, collection) => ipcRenderer.invoke('import:files', paths, collection),
   importUrl: (url, collection) => ipcRenderer.invoke('import:url', url, collection),
   pickAndImport: () => ipcRenderer.invoke('import:pick'),

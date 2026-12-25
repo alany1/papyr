@@ -5,6 +5,7 @@ const path = require('path');
 const { app } = require('electron');
 const config = require('./config');
 const sessions = require('./sessions');
+const library = require('./library');
 
 // A test window can interrupt typing and hide again before the first renderer check.
 const foreground = [];
@@ -53,6 +54,113 @@ function minimalPdf() {
   for (const off of offsets) out += `${String(off).padStart(10, '0')} 00000 n \n`;
   out += `trailer<</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${xrefPos}\n%%EOF\n`;
   return Buffer.from(out);
+}
+
+// Intent: folders are tags, and no folder holds a PDF. A library from when they
+// were directories is brought over once, without losing a paper or a folder,
+// and its assistant files are updated without losing a line their owner wrote.
+async function folderStorageChecks(check) {
+  const root = fs.mkdtempSync(path.join(require('os').tmpdir(), 'papyr-e2e-folders-'));
+  const at = (...p) => path.join(root, ...p);
+  const put = (rel, text) => { fs.mkdirSync(path.dirname(at(rel)), { recursive: true }); fs.writeFileSync(at(rel), text); };
+  const listed = async () => {
+    const { papers, collections, foldersError } = await library.listPapers(root);
+    return { collections, foldersError, papers: Object.fromEntries(papers.map((p) => [p.base, p.folders])) };
+  };
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const files = () => fs.readdirSync(at('papers')).sort();
+  try {
+    fs.mkdirSync(at('.papyr'));
+    fs.mkdirSync(at('papers', 'LLM'), { recursive: true });
+    put('papers/Attention Is All You Need.pdf', 'attention');
+    put('papers/Humanoid/DeepMimic.pdf', 'deepmimic');
+    put('papers/Humanoid/.DS_Store', 'finder');
+    put('papers/RL/RMA.pdf', 'rma');
+    put('papers/RL/DeepMimic.pdf', 'another deepmimic');
+    put('papers/Robotics/Survey.pdf', 'survey');
+    put('papers/Robotics/reading list.txt', 'mine');
+    const migrated = {
+      collections: ['Humanoid', 'LLM', 'RL', 'Robotics'],
+      papers: { 'Attention Is All You Need': [], DeepMimic: ['Humanoid'], 'DeepMimic (2)': ['RL'], RMA: ['RL'], Survey: ['Robotics'] },
+    };
+    const first = await listed();
+    check('an older library keeps every paper, its folder now a tag', same(first, migrated), JSON.stringify(first));
+    check('its PDFs move up, a taken name gets (2), and nothing else is touched', same(files(),
+      ['Attention Is All You Need.pdf', 'DeepMimic (2).pdf', 'DeepMimic.pdf', 'RMA.pdf', 'Robotics', 'Survey.pdf']) &&
+      fs.readFileSync(at('papers/DeepMimic.pdf'), 'utf8') === 'deepmimic' && fs.readFileSync(at('papers/DeepMimic (2).pdf'), 'utf8') === 'another deepmimic' &&
+      same(fs.readdirSync(at('papers/Robotics')), ['reading list.txt']), files().join());
+    const before = fs.readFileSync(at('.papyr/folders-before.json'), 'utf8');
+    check('where each PDF was is kept', same(JSON.parse(before).sort(),
+      ['papers/Humanoid/DeepMimic.pdf', 'papers/RL/DeepMimic.pdf', 'papers/RL/RMA.pdf', 'papers/Robotics/Survey.pdf']), before);
+    const written = fs.statSync(at('.papyr/folders.json')).mtimeMs;
+    check('a second launch moves and writes nothing', same(await listed(), migrated) &&
+      fs.statSync(at('.papyr/folders.json')).mtimeMs === written && fs.readFileSync(at('.papyr/folders-before.json'), 'utf8') === before);
+
+    // A stop between writing the tags and moving the files: one PDF is still below.
+    fs.mkdirSync(at('papers/RL'));
+    fs.renameSync(at('papers/RMA.pdf'), at('papers/RL/RMA.pdf'));
+    check('a move cut short is finished by the next listing', same(await listed(), migrated) && files().includes('RMA.pdf'), JSON.stringify(await listed()));
+    check('a subfolder just emptied is left for whoever is filling it', fs.existsSync(at('papers/RL')));
+    await library.removeCollection(root, 'Robotics');
+    await library.removeCollection(root, 'rl');
+    const removed = await listed();
+    check('a removed folder keeps its papers and does not come back', same(removed.collections, ['Humanoid', 'LLM']) &&
+      same(removed.papers, { ...migrated.papers, 'DeepMimic (2)': [], RMA: [], Survey: [] }) && fs.existsSync(at('papers/Robotics/reading list.txt')), JSON.stringify(removed));
+
+    const refusal = (p) => p.then(() => null, (err) => err.message);
+    await library.tagPaper(root, 'RMA', 'humanoid');
+    check('names differing only in case are one folder', same((await listed()).papers.RMA, ['Humanoid']) &&
+      (await refusal(library.createCollection(root, 'llm'))) === '"LLM" already exists' &&
+      (await refusal(library.renameCollection(root, 'LLM', 'HUMANOID'))) === '"Humanoid" already exists', JSON.stringify(await listed()));
+
+    // Intent: the list is the only record of the folders, so one that cannot
+    // be read is reported and never written over.
+    for (const broken of ['{ "folders": ["RL"', '{ "papers": { "RMA": "RL" } }']) {
+      fs.writeFileSync(at('.papyr/folders.json'), broken);
+      put('papers/RL/New.pdf', 'new');
+      const seen = await listed();
+      const errors = [await refusal(library.tagPaper(root, 'RMA', 'RL')), await refusal(library.removeCollection(root, 'RL')),
+        await refusal(library.renamePaper(root, 'RMA.pdf', 'Other'))];
+      check(`an unreadable list is reported and left alone: ${broken}`, /folders\.json/.test(seen.foldersError) && 'RMA' in seen.papers &&
+        errors.every((e) => /folders\.json/.test(e)) && fs.readFileSync(at('.papyr/folders.json'), 'utf8') === broken &&
+        fs.existsSync(at('papers/RL/New.pdf')) && fs.existsSync(at('papers/RMA.pdf')), JSON.stringify({ seen, errors }));
+    }
+
+    // The three passages earlier versions wrote, between lines the owner added.
+    put('CLAUDE.md', `# My library
+- \`papers/\` — the papers, as PDFs. One-level subfolders of \`papers/\` are
+  "collections" the user organizes papers into (e.g.
+  \`papers/world-models/Foo.pdf\`). You may create collections (mkdir) or move
+  PDFs between them if asked.
+- \`notes/\` — one markdown note per paper, paired by shared file name
+  regardless of collection: \`papers/<any collection>/Foo.pdf\` ↔
+  \`notes/Foo.md\`.
+My own line about papers/ costs $5 & stays.
+  \`papers/<collection>/Old.pdf\` → \`New.pdf\` and \`notes/Old.md\` → \`notes/New.md\`.
+Mine too`);
+    put('AGENTS.md', 'Only my words: file papers into subfolders of papers/.\n');
+    config.ensureLibrary(root);
+    const [claude, agents] = ['CLAUDE.md', 'AGENTS.md'].map((f) => fs.readFileSync(at(f), 'utf8'));
+    const [head, section] = claude.split('\n## Folders\n');
+    check('the assistant file loses only its old lines about subfolders', head === `# My library
+- \`papers/\` — the papers, as PDFs, all directly in this folder. The user sorts
+  them into folders, which are tags listed in \`.papyr/folders.json\` (see
+  "Folders" below), not directories.
+- \`notes/\` — one markdown note per paper, paired by shared file name:
+  \`papers/Foo.pdf\` ↔
+  \`notes/Foo.md\`.
+My own line about papers/ costs $5 & stays.
+  \`papers/Old.pdf\` → \`New.pdf\` and \`notes/Old.md\` → \`notes/New.md\`. Rename
+  its entry in \`.papyr/folders.json\` too, so it keeps its folders.
+Mine too
+`, head);
+    check('and gains one section on the list', /only record/.test(section) &&
+      agents === `Only my words: file papers into subfolders of papers/.\n\n## Folders\n${section}`, agents);
+    config.ensureLibrary(root);
+    check('a second launch adds nothing to it', fs.readFileSync(at('CLAUDE.md'), 'utf8') === claude && fs.readFileSync(at('AGENTS.md'), 'utf8') === agents);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 }
 
 async function run(win) {
@@ -107,6 +215,8 @@ async function run(win) {
       await sleep(1200);
     }
     await sleep(2500); // let app.js + claude spawn settle
+
+    await folderStorageChecks(check);
 
     // 0. First launch: the stacked layout (paper 61%, note 59% over terminal) and
     // an earlier dark-pages choice carried into the one shared theme
@@ -432,22 +542,27 @@ async function run(win) {
     const count3 = await js(`document.querySelectorAll('#paper-list li.paper').length`);
     check('sidebar picks up removed pdf', count3 === count, `count=${count3}`);
 
-    // 5b. Collections: create one, move the selected paper into it and back
+    // 5b. Folders: create one, add the selected paper to it and take it out
+    const foldersFile = path.join(lib(), '.papyr', 'folders.json');
+    const foldersOnDisk = () => JSON.parse(fs.readFileSync(foldersFile, 'utf8'));
+    const relBase = relPath.slice(0, -4);
     await js(`window.papyr.createCollection('e2e-collection')`);
     await sleep(1500);
     check('collection appears in sidebar', await js(`
       [...document.querySelectorAll('#paper-list li.collection-header .name')].some(n => n.textContent === 'e2e-collection')
     `));
-    await js(`window.papyr.movePaper(${JSON.stringify(relPath)}, 'e2e-collection')`);
+    const srcBefore = await js(`document.getElementById('pdf-frame').src`);
+    await js(`window.papyr.tagPaper(${JSON.stringify(relBase)}, 'e2e-collection')`);
     await sleep(1500);
-    const movedRel = `e2e-collection/${relPath}`;
-    check('paper moved on disk', fs.existsSync(path.join(lib(), 'papers', 'e2e-collection', relPath)));
-    check('selection follows moved paper',
-      (await js(`document.querySelector('#paper-list li.selected')?.title`)) === movedRel);
-    const movedSrc = await js(`document.getElementById('pdf-frame').src`);
-    check('pdf url follows moved paper', movedSrc.includes('e2e-collection'), movedSrc);
+    check('a paper added to a folder is tagged and stays in papers/', fs.existsSync(srcPdf) &&
+      foldersOnDisk().papers[relBase]?.join() === 'e2e-collection' && !fs.existsSync(path.join(lib(), 'papers', 'e2e-collection')),
+    JSON.stringify(foldersOnDisk()));
+    check('selection stays on a paper added to a folder',
+      (await js(`document.querySelector('#paper-list li.selected')?.title`)) === relPath);
+    const taggedSrc = await js(`document.getElementById('pdf-frame').src`);
+    check('pdf url stays the same in a folder', taggedSrc === srcBefore && taggedSrc.includes(encodeURIComponent(encodeURIComponent(relPath))), taggedSrc);
     const state2 = JSON.parse(fs.readFileSync(path.join(lib(), '.papyr', 'state.json'), 'utf8'));
-    check('state.json follows moved paper', state2.currentPaper === `papers/${movedRel}`,
+    check('state.json still names the paper in a folder', state2.currentPaper === `papers/${relPath}`,
       JSON.stringify(state2));
 
     // 5b-ii. Collection header shows a paper count
@@ -511,7 +626,7 @@ async function run(win) {
     check('search filters by paper name', JSON.stringify(await shownTitles()) === JSON.stringify(['Beta Paper.pdf']),
       JSON.stringify(await shownTitles()));
     await search('e2e-coll');
-    check('search matches collection name', JSON.stringify(await shownTitles()) === JSON.stringify([movedRel]),
+    check('search matches collection name', JSON.stringify(await shownTitles()) === JSON.stringify([relPath]),
       JSON.stringify(await shownTitles()));
     await search('no-such-paper-xyz');
     check('search with no match shows a notice',
@@ -528,22 +643,164 @@ async function run(win) {
     check('search shortcut focuses the box', (await js(`document.activeElement?.id`)) === 'paper-search');
     await js(`document.getElementById('paper-search').blur()`);
     // back to the original selection for the checks that follow
-    await js(`[...document.querySelectorAll('#paper-list li.paper')].find(li => li.title === ${JSON.stringify(movedRel)}).click()`);
+    await js(`[...document.querySelectorAll('#paper-list li.paper')].find(li => li.title === ${JSON.stringify(relPath)}).click()`);
     await sleep(800);
     check('original paper reselected after search',
-      (await js(`document.querySelector('#paper-list li.selected')?.title`)) === movedRel);
+      (await js(`document.querySelector('#paper-list li.selected')?.title`)) === relPath);
 
-    // 5b-iv. Rename the collection; disk, sidebar, and selection all follow
+    // 5b-iv. Rename the folder; the list, sidebar, and selection all follow
     await js(`window.papyr.renameCollection('e2e-collection', 'e2e-renamed')`);
     await sleep(1500);
-    check('collection renamed on disk', fs.existsSync(path.join(lib(), 'papers', 'e2e-renamed', relPath)));
+    check('a renamed folder keeps its papers in the list', foldersOnDisk().folders.join() === 'e2e-renamed' &&
+      foldersOnDisk().papers[relBase]?.join() === 'e2e-renamed', JSON.stringify(foldersOnDisk()));
     check('renamed header in sidebar', await js(`!!${headerFor('e2e-renamed')}`));
-    check('selection follows renamed collection',
-      (await js(`document.querySelector('#paper-list li.selected')?.title`)) === `e2e-renamed/${relPath}`);
+    check('selection stays in the renamed folder', (await js(`(() => { const li = document.querySelector('#paper-list li.selected');
+      let h = li; while (h && !h.matches('.collection-header')) h = h.previousElementSibling;
+      return li?.title + ' in ' + h?.querySelector('.name').textContent; })()`)) === `${relPath} in e2e-renamed`);
 
-    await js(`window.papyr.movePaper(${JSON.stringify(`e2e-renamed/${relPath}`)}, '')`);
+    await js(`window.papyr.untagPaper(${JSON.stringify(relBase)}, 'e2e-renamed')`);
     await sleep(1500);
-    check('paper moved back to root', fs.existsSync(srcPdf));
+    check('a paper taken out of its last folder stays in papers/', fs.existsSync(srcPdf) && !(relBase in foldersOnDisk().papers));
+
+    // 5b-v. Intent: a paper can be in several folders, shown as
+    // chips with an x on top of it; a folder dragged from the Library onto the
+    // paper adds it, and nothing here moves a PDF or the page being read.
+    // Drags are the browser's own, so what refuses a drop refuses it here.
+    const dbg = win.webContents.debugger;
+    dbg.attach('1.3');
+    let dragData = null;
+    dbg.on('message', (_e, method, params) => { if (method === 'Input.dragIntercepted') dragData = params.data; });
+    await dbg.sendCommand('Input.setInterceptDrags', { enabled: true });
+    const center = (el) => js(`(() => { const el = ${el}; el.scrollIntoView({ block: 'nearest' }); const r = el.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    const mouse = (type, p) => dbg.sendCommand('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+    const drag = async (from, to, held) => {
+      const start = await center(from);
+      dragData = null;
+      await mouse('mousePressed', start);
+      for (let i = 1; i <= 5; i++) await mouse('mouseMoved', { x: start.x + i * 5, y: start.y + i });
+      for (let i = 0; i < 40 && !dragData; i++) await sleep(50);
+      if (!dragData) throw new Error(`nothing to drag at ${from}`);
+      await sleep(100); // the cover comes up just after the drag starts
+      const end = await center(to);
+      const at = (type) => dbg.sendCommand('Input.dispatchDragEvent', { type, ...end, data: dragData });
+      for (const type of ['dragEnter', 'dragOver', 'dragOver']) await at(type);
+      const seen = held ? await js(held) : null;
+      await at('drop');
+      await mouse('mouseReleased', end);
+      return seen;
+    };
+    const chips = () => js(`[...document.querySelectorAll('.folder-chip > span')].map(s => s.textContent).join()`);
+    const chipsAre = (names) => waitFor(`[...document.querySelectorAll('.folder-chip > span')].map(s => s.textContent).join() === ${JSON.stringify(names)}`);
+    // each row of a paper, as "<folder>" when filled and "(<folder>)" when only marked
+    const rowsOf = (title) => js(`(() => { let group = ''; const out = [];
+      for (const li of document.querySelectorAll('#paper-list li')) {
+        if (li.matches('.collection-header')) group = li.querySelector('.name').textContent;
+        else if (li.title === ${JSON.stringify(title)}) out.push(li.matches('.selected') ? group : '(' + group + ')');
+      } return out.join(); })()`);
+    const rowIn = (group, title) => `(() => { let h = ${headerFor(group)}; do h = h.nextElementSibling; while (h && h.title !== ${JSON.stringify(title)}); return h; })()`;
+    const PAPER = `document.getElementById('pdf-frame')`;
+    const CHIP_ROW = `document.getElementById('paper-folders')`;
+    const COVER = `(() => { const c = document.getElementById('folder-drop'); return c.hidden ? null : { says: c.textContent, lit: c.classList.contains('over') }; })()`;
+    for (const name of ['Humanoid', 'Manipulation', 'RL']) await js(`window.papyr.createCollection(${JSON.stringify(name)})`);
+    await waitFor(`!!${headerFor('RL')} && !!${headerFor('Humanoid')} && !!${headerFor('Manipulation')}`);
+    check('a paper in no folder says how to add one', /^In no folder\. Drag one here/.test(await js(`${CHIP_ROW}.textContent`)));
+    check('the chip row is 38 px high', (await js(`${CHIP_ROW}.getBoundingClientRect().height`)) === 38);
+    await js(`document.getElementById('page-next').click()`);
+    await waitFor(`document.getElementById('page-label').textContent === '2 / 2'`);
+    await js(`(() => { window.__tagLoads = 0; document.getElementById('pdf-frame').addEventListener('load', () => window.__tagLoads++); })()`);
+    const untouched = async () => (await js(`window.__tagLoads + ' ' + document.getElementById('page-label').textContent`)) === '0 2 / 2' &&
+      (await viewerFrame()?.executeJavaScript(`window.__papyrViewer.currentPageNumber`)) === 2 && fs.existsSync(srcPdf);
+
+    const held = await drag(headerFor('RL'), PAPER, COVER);
+    check('a folder held over the page lights it up and names itself', held?.says === 'Add to RL' && held.lit, JSON.stringify(held));
+    check('a folder dropped on the page is added, and the page stays', await chipsAre('RL') && await untouched() &&
+      foldersOnDisk().papers[relBase]?.join() === 'RL', await chips());
+    await drag(headerFor('Humanoid'), CHIP_ROW);
+    check('a folder dropped on the chip row is added', await chipsAre('RL,Humanoid') && await untouched(), await chips());
+    const again = await drag(headerFor('RL'), PAPER, COVER);
+    await sleep(300);
+    check('a folder the paper is in already is refused', again?.says === 'Already in RL' && !again.lit && (await chips()) === 'RL,Humanoid' &&
+      await js(`document.getElementById('folder-drop').hidden`), JSON.stringify(again));
+    await drag(headerFor('Manipulation'), rowIn('Papers', 'Beta Paper.pdf'));
+    check('a folder dropped on a paper row is added to that paper', await waitFor(`!!${rowIn('Manipulation', 'Beta Paper.pdf')}`) &&
+      foldersOnDisk().papers['Beta Paper']?.join() === 'Manipulation' && (await chips()) === 'RL,Humanoid', JSON.stringify(foldersOnDisk()));
+    check('a paper is listed and counted in each folder, with one row filled', (await rowsOf(relPath)) === 'Humanoid,(RL)' &&
+      (await js(`['Humanoid', 'RL', 'Papers'].map(n => [...document.querySelectorAll('#paper-list li.collection-header')]
+        .find(h => h.querySelector('.name').textContent === n).querySelector('.count').textContent).join()`)) === '1,1,0', await rowsOf(relPath));
+    await js(`${headerFor('Humanoid')}.click()`);
+    check('folding the filled row fills the next one', (await rowsOf(relPath)) === 'RL', await rowsOf(relPath));
+    await js(`${headerFor('Humanoid')}.click()`);
+    for (const word of ['humanoid', 'rl alpha']) {
+      await search(word);
+      check(`search finds a paper by any of its folders: ${word}`, (await rowsOf(relPath)) === 'Humanoid,(RL)', await rowsOf(relPath));
+    }
+    await search('');
+
+    // The approved answer: a paper dragged onto a folder is added and keeps its others.
+    await drag(rowIn('RL', relPath), headerFor('Manipulation'));
+    check('a paper dragged onto a folder is added and keeps the others', await chipsAre('RL,Humanoid,Manipulation') && await untouched(), await chips());
+    await drag(rowIn('RL', relPath), headerFor('Papers'));
+    await sleep(300);
+    check('a paper dragged onto Papers keeps its folders', (await chips()) === 'RL,Humanoid,Manipulation', await chips());
+
+    const noteBefore = fs.readFileSync(notePath, 'utf8');
+    await js(`window.papyr.setStarred(${JSON.stringify(relBase)}, true)`);
+    await js(`document.querySelectorAll('.folder-chip button')[1].focus()`);
+    await js(`document.activeElement.click()`);
+    check('an x takes the paper out of that folder only', await chipsAre('RL,Manipulation') && await untouched(), await chips());
+    check('after an x the focus is on the next chip', (await js(`document.activeElement.title`)) === 'Take this paper out of Manipulation');
+    for (const left of ['Manipulation', '']) {
+      await js(`document.querySelector('.folder-chip button').click()`);
+      await chipsAre(left);
+    }
+    check('the last x leaves the paper, page, note and star as they were', (await chips()) === '' && await untouched() &&
+      fs.readFileSync(notePath, 'utf8') === noteBefore && (await library.loadStars(lib())).has(relBase) &&
+      (await waitFor(`!!${rowIn('Papers', relPath)}`)), await rowsOf(relPath));
+    await js(`window.papyr.setStarred(${JSON.stringify(relBase)}, false)`);
+
+    // An edit made outside the app, as the assistant makes it, shows live.
+    fs.writeFileSync(foldersFile, JSON.stringify({ folders: ['Humanoid', 'Manipulation', 'RL', 'e2e-renamed'], papers: { [relBase]: ['Humanoid', 'RL'], 'Beta Paper': ['RL'] } }));
+    check('an edit to the list shows without a restart', await chipsAre('Humanoid,RL') && await untouched(), await chips());
+    const broken = '{ "folders": [';
+    const good = fs.readFileSync(foldersFile, 'utf8');
+    fs.writeFileSync(foldersFile, broken);
+    check('a broken list is named on the paper', await waitFor(`/folders\\.json/.test(${CHIP_ROW}.textContent) && document.querySelectorAll('.folder-chip').length === 0`),
+      await js(`${CHIP_ROW}.textContent`));
+    check('and is not written over', fs.readFileSync(foldersFile, 'utf8') === broken && await untouched());
+    fs.writeFileSync(foldersFile, good);
+    check('a repaired list brings the folders back', await chipsAre('Humanoid,RL'), await chips());
+
+    // A PDF filed the old way, into a subfolder, while Papyr is open.
+    fs.mkdirSync(path.join(lib(), 'papers', 'Real2Sim'));
+    fs.renameSync(srcPdf, path.join(lib(), 'papers', 'Real2Sim', relPath));
+    check('a PDF moved into a subfolder is tagged and moves back up', await chipsAre('Humanoid,RL,Real2Sim') && await untouched(), await chips());
+
+    // Removing a folder asks first and says how many papers stay.
+    const { dialog } = require('electron');
+    const realBox = dialog.showMessageBox;
+    const asked = [];
+    let answer = 1;
+    dialog.showMessageBox = async (_win, options) => { asked.push(`${options.message} ${options.detail}`); return { response: answer }; };
+    try {
+      await js(`${headerFor('RL')}.querySelector('.folder-remove').click()`);
+      await sleep(500);
+      check('removing a folder asks first, and Cancel keeps it', asked.join() === 'Remove the folder "RL"? Its 2 papers stay in your library.' &&
+        (await chips()) === 'Humanoid,RL,Real2Sim' && foldersOnDisk().folders.includes('RL'), asked.join());
+      answer = 0;
+      await js(`${headerFor('RL')}.querySelector('.folder-remove').click()`);
+      check('a removed folder leaves every paper in the library', await chipsAre('Humanoid,Real2Sim') && await untouched() &&
+        (await js(`!${headerFor('RL')} && !!${rowIn('Papers', 'Beta Paper.pdf')}`)) && !foldersOnDisk().folders.includes('RL'), await chips());
+      for (const name of ['Humanoid', 'Manipulation', 'Real2Sim']) {
+        await js(`${headerFor(name)}.querySelector('.folder-remove').click()`);
+        await waitFor(`!${headerFor(name)}`);
+      }
+    } finally {
+      dialog.showMessageBox = realBox;
+      dbg.detach();
+    }
+    await js(`document.getElementById('page-prev').click()`);
+    await waitFor(`document.getElementById('page-label').textContent === '1 / 2'`);
 
     // 5c. Divider drag resizes panes and persists
     const noteWidthBefore = await js(`document.getElementById('note-pane').getBoundingClientRect().width`);
@@ -1074,7 +1331,7 @@ async function run(win) {
     check('escape closes the drawer', await js(`document.getElementById('app').classList.contains('sidebar-hidden')`));
     // Intent: the drawer also closes from inside the paper and from an
     // empty search, a double-click still renames a row in it, and imports
-    // dragged over it can still land on its collections.
+    // dragged over it can still land on its folders.
     const drawerClosed = () => waitFor(`document.getElementById('app').classList.contains('sidebar-hidden')`, 1500);
     const openDrawer = () => js(`document.getElementById('app').classList.contains('sidebar-hidden') && document.getElementById('sidebar-toggle').click()`);
     await openDrawer();
@@ -1101,7 +1358,7 @@ async function run(win) {
       const left = parseFloat(document.getElementById('drop-hint').style.getPropertyValue('--drop-hint-left'));
       window.dispatchEvent(new DragEvent('dragend', { bubbles: true }));
       return { left, sidebar: document.getElementById('sidebar').getBoundingClientRect().right }; })()`);
-    check('the import hint leaves the open drawer to its collections', dropLeft.left > 0 && Math.abs(dropLeft.left - dropLeft.sidebar) < 1, JSON.stringify(dropLeft));
+    check('the import hint leaves the open drawer to its folders', dropLeft.left > 0 && Math.abs(dropLeft.left - dropLeft.sidebar) < 1, JSON.stringify(dropLeft));
     await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))`);
     await drawerClosed();
     // 400 px is shorter than the panel's natural height, so only its bound keeps it inside
@@ -1140,7 +1397,8 @@ async function run(win) {
 
     // 5e. Import: local file copy and URL download (served locally)
     const os = require('os');
-    const tmpPdf = path.join(os.tmpdir(), 'papyr-e2e-import.pdf');
+    const importDir = fs.mkdtempSync(path.join(os.tmpdir(), 'papyr-e2e-import-')); // its own, as runs may overlap
+    const tmpPdf = path.join(importDir, 'papyr-e2e-import.pdf');
     fs.copyFileSync(srcPdf, tmpPdf);
     const impFile = await js(`window.papyr.importFiles([${JSON.stringify(tmpPdf)}], '')`);
     check('file import copies into library',
@@ -1165,9 +1423,13 @@ async function run(win) {
     check('duplicate import can open the existing paper instead',
       impOpen.ok && impOpen.imported.length === 0 && impOpen.opened.length === 1 && !fs.existsSync(dupTwo),
       JSON.stringify(impOpen));
+    const openedInto = await js(`window.papyr.importFiles([${JSON.stringify(tmpPdf)}], 'e2e-renamed')`);
+    check('opening the existing paper from a folder drop adds the folder', openedInto.ok &&
+      foldersOnDisk().papers[openedInto.opened[0].slice(0, -4)]?.join() === 'e2e-renamed', JSON.stringify({ openedInto, on: foldersOnDisk() }));
     fs.writeFileSync(tmpPdf, Buffer.concat([fs.readFileSync(srcPdf), Buffer.from('\n% e2e variant\n')]));
     process.env.PAPYR_E2E_DUP = 'add';
-    const impVariant = await js(`window.papyr.importFiles([${JSON.stringify(tmpPdf)}], '')`);
+    const impVariant = await js(`window.papyr.importFiles([${JSON.stringify(tmpPdf)}], 'e2e-renamed')`);
+    check('an import into a folder tags the paper', foldersOnDisk().papers['papyr-e2e-import (2)']?.join() === 'e2e-renamed', JSON.stringify(foldersOnDisk()));
     check('same name, different content flagged as name clash',
       !!lastDup() && lastDup().sameContent === false && lastDup().existing.base === 'papyr-e2e-import',
       JSON.stringify(lastDup()));
@@ -1176,7 +1438,7 @@ async function run(win) {
       JSON.stringify(impVariant));
     delete process.env.PAPYR_E2E_DUP;
     fs.rmSync(dupTwo, { force: true });
-    fs.rmSync(tmpPdf, { force: true });
+    fs.rmSync(importDir, { recursive: true, force: true });
     await sleep(1200); // watcher settles before the next import check
 
     const http = require('http');
@@ -1243,6 +1505,8 @@ async function run(win) {
     check('star button unstars', !JSON.parse(fs.readFileSync(starsFile, 'utf8')).includes('Alpha Paper'));
 
     // 5g. Rename a paper: the PDF and its note rename together, selection follows
+    await js(`window.papyr.tagPaper('E2E Fetched Paper', 'e2e-renamed')`);
+    await waitFor(`document.querySelectorAll('.folder-chip').length === 1`);
     await js(`
       (() => { const li = document.querySelector('#paper-list li.selected');
         li.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); })()
@@ -1261,6 +1525,8 @@ async function run(win) {
     check('no conflict banner after rename', await js(`document.getElementById('note-banner').hidden`));
     check('star follows renamed paper',
       JSON.parse(fs.readFileSync(starsFile, 'utf8')).includes('E2E Renamed Paper'));
+    check('folders follow renamed paper', foldersOnDisk().papers['E2E Renamed Paper']?.join() === 'e2e-renamed' &&
+      !('E2E Fetched Paper' in foldersOnDisk().papers) && (await js(`document.querySelectorAll('.folder-chip').length`)) === 1, JSON.stringify(foldersOnDisk()));
     check('renamed paper still starred in sidebar',
       await js(`document.querySelector('#paper-list li.selected').classList.contains('starred')`));
     await js(`
@@ -1285,6 +1551,8 @@ async function run(win) {
     )));
     check('deleted paper unstarred',
       !JSON.parse(fs.readFileSync(starsFile, 'utf8')).includes('E2E Renamed Paper'));
+
+    check('deleted paper out of the folders list', !('E2E Renamed Paper' in foldersOnDisk().papers) && foldersOnDisk().folders.includes('e2e-renamed'));
 
     // 5i. Regression: a drop consumed by a sidebar target (which calls
     // stopPropagation) must still clear the drag-and-drop overlay.
@@ -1442,8 +1710,7 @@ async function run(win) {
       collapsedCollections: originalUi.collapsedCollections ?? null,
       lastPaper: originalUi.lastPaper ?? null,
     });
-    fs.rmSync(path.join(lib(), 'papers', 'e2e-collection'), { recursive: true, force: true });
-    fs.rmSync(path.join(lib(), 'papers', 'e2e-renamed'), { recursive: true, force: true });
+    for (const name of ['e2e-collection', 'e2e-renamed']) await library.removeCollection(lib(), name);
     for (const base of ['papyr-e2e-import', 'E2E Fetched Paper', 'E2E Renamed Paper']) {
       fs.rmSync(path.join(lib(), 'papers', `${base}.pdf`), { force: true });
       fs.rmSync(path.join(lib(), 'notes', `${base}.md`), { force: true });

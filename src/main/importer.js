@@ -7,7 +7,7 @@ const doFetch = (url) => (electronNet && electronNet.fetch ? electronNet.fetch(u
 const fs = require('fs/promises');
 const path = require('path');
 const crypto = require('crypto');
-const { papersDir, assertBase, listPapers } = require('./library');
+const { papersDir, assertBase, listPapers, loadFolders, tagPaper } = require('./library');
 
 // arXiv abs/pdf URLs, new-style (2301.12345v2) and old-style (cs/0301012) ids.
 const ARXIV_RE = /arxiv\.org\/(?:abs|pdf)\/((?:[a-z-]+(?:\.[A-Z]{2})?\/)?\d{4}[.\d]*(?:v\d+)?)/i;
@@ -23,11 +23,14 @@ function sanitizeName(name) {
   return clean || 'paper';
 }
 
-function targetDir(lib, collection) {
-  if (collection === '') return papersDir(lib);
-  assertBase(collection);
-  return path.join(papersDir(lib), collection);
+// A folder that could not be written to stops an import before it adds a file.
+async function assertFolder(lib, folder) {
+  if (!folder) return;
+  assertBase(folder);
+  await loadFolders(lib);
 }
+
+const tag = async (lib, base, folder) => { if (folder) await tagPaper(lib, base, folder); };
 
 async function uniqueTarget(dir, base) {
   for (let i = 0; ; i++) {
@@ -41,10 +44,6 @@ async function uniqueTarget(dir, base) {
   }
 }
 
-function relPathOf(collection, fileName) {
-  return collection ? `${collection}/${fileName}` : fileName;
-}
-
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 // Is this paper already in the library? Byte-identical content (anywhere,
@@ -54,7 +53,7 @@ async function findDuplicate(lib, base, candidate) {
   const { papers } = await listPapers(lib);
   let candHash = null;
   for (const p of papers) {
-    const abs = path.join(papersDir(lib), ...p.relPath.split('/'));
+    const abs = path.join(papersDir(lib), p.fileName);
     let st;
     try {
       st = await fs.stat(abs);
@@ -79,9 +78,11 @@ async function resolveDuplicate(lib, base, candidate, onDuplicate) {
   return { decision, existing: dup.existing };
 }
 
-// Copy local PDFs (Finder drops) into the library.
-async function importFiles(lib, paths, collection, onDuplicate) {
-  const dir = targetDir(lib, collection);
+// Copy local PDFs (Finder drops) into the library, tagged with a folder when one
+// is given ('' for none). An existing paper opened instead gets the tag too.
+async function importFiles(lib, paths, folder, onDuplicate) {
+  await assertFolder(lib, folder);
+  const dir = papersDir(lib);
   const imported = [];
   const errors = [];
   const opened = []; // existing papers the user chose to open instead
@@ -97,6 +98,7 @@ async function importFiles(lib, paths, collection, onDuplicate) {
         lib, base, { size: st.size, hash: async () => sha256(await fs.readFile(p)) }, onDuplicate
       );
       if (decision === 'open') {
+        await tag(lib, existing.base, folder);
         opened.push(existing.relPath);
         continue;
       }
@@ -106,7 +108,8 @@ async function importFiles(lib, paths, collection, onDuplicate) {
       }
       const fileName = await uniqueTarget(dir, base);
       await fs.copyFile(p, path.join(dir, fileName));
-      imported.push(relPathOf(collection, fileName));
+      await tag(lib, fileName.slice(0, -4), folder);
+      imported.push(fileName);
     } catch (err) {
       errors.push(err.message);
     }
@@ -125,8 +128,9 @@ async function fetchArxivTitle(id) {
 
 // Download a dropped link. arXiv abs/pdf pages resolve to the PDF and are
 // named by paper title; anything else must be a direct PDF link.
-async function importUrl(lib, url, collection, onDuplicate) {
+async function importUrl(lib, url, folder, onDuplicate) {
   if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) throw new Error('Not an http(s) link');
+  await assertFolder(lib, folder);
   let downloadUrl = url;
   let base = null;
   const arxiv = url.match(ARXIV_RE);
@@ -153,16 +157,20 @@ async function importUrl(lib, url, collection, onDuplicate) {
     base = raw.replace(/\.pdf$/i, '');
   }
 
-  const dir = targetDir(lib, collection);
+  const dir = papersDir(lib);
   const clean = sanitizeName(base);
   const { decision, existing } = await resolveDuplicate(
     lib, clean, { size: body.length, hash: async () => sha256(body) }, onDuplicate
   );
-  if (decision === 'open') return { imported: [], errors: [], opened: [existing.relPath], cancelled: 0 };
+  if (decision === 'open') {
+    await tag(lib, existing.base, folder);
+    return { imported: [], errors: [], opened: [existing.relPath], cancelled: 0 };
+  }
   if (decision === 'cancel') return { imported: [], errors: [], opened: [], cancelled: 1 };
   const fileName = await uniqueTarget(dir, clean);
   await fs.writeFile(path.join(dir, fileName), body);
-  return { imported: [relPathOf(collection, fileName)], errors: [], opened: [], cancelled: 0 };
+  await tag(lib, fileName.slice(0, -4), folder);
+  return { imported: [fileName], errors: [], opened: [], cancelled: 0 };
 }
 
 module.exports = { importFiles, importUrl };
