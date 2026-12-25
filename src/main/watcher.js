@@ -2,13 +2,13 @@ const path = require('path');
 const fsp = require('fs/promises');
 const crypto = require('crypto');
 const chokidar = require('chokidar');
-const { papersDir, notesDir, starsPath, TMP_SUFFIX, isDocIgnoredTop } = require('./library');
+const { papersDir, notesDir, starsPath, foldersPath, TMP_SUFFIX, isDocIgnoredTop } = require('./library');
 
 const sha1 = (s) => crypto.createHash('sha1').update(s).digest('hex');
 
 // Each window owns one watcher over its folder. A library folder watches
-// papers/, notes/ and the stars file; a workspace folder watches its markdown
-// tree. Echoes of the window's own saves (identical content) are suppressed.
+// papers/, notes/, the stars file and the folders file; a workspace folder
+// watches its markdown tree. Echoes of the window's own saves (identical content) are suppressed.
 function create() {
   let watcher = null;
   let timer = null;
@@ -27,22 +27,22 @@ function create() {
   function startLibrary(lib, { onPapersChanged, onNoteChanged }) {
     const papers = papersDir(lib);
     const notes = notesDir(lib);
-    const stars = starsPath(lib);
-    watcher = chokidar.watch([papers, notes, stars], {
+    const lists = [starsPath(lib), foldersPath(lib)];
+    watcher = chokidar.watch([papers, notes, ...lists], {
       ignoreInitial: true,
-      depth: 1, // papers/<collection>/<file>
+      depth: 1, // papers/<subfolder>/<file>, tagged and moved up when listed
       awaitWriteFinish: { stabilityThreshold: 300, pollInterval: 100 },
     });
     watcher.on('all', async (event, changedPath) => {
       const name = path.basename(changedPath);
       if (name.startsWith('.') || name.endsWith(TMP_SUFFIX)) return;
       const dir = path.dirname(changedPath);
-      if (changedPath === stars) {
-        // Stars decorate the paper listing, so any change (ours or the
+      if (lists.includes(changedPath)) {
+        // Both decorate the paper listing, so any change (ours or the
         // assistant's) refreshes it the same way a papers/ change does.
         debounce(onPapersChanged);
       } else if (changedPath.startsWith(papers + path.sep)) {
-        // PDFs anywhere under papers/, plus collection dirs appearing/vanishing
+        // PDFs anywhere under papers/, plus subfolders appearing/vanishing
         const isDirEvent = event === 'addDir' || event === 'unlinkDir';
         if (isDirEvent || name.toLowerCase().endsWith('.pdf')) debounce(onPapersChanged);
       } else if (dir === notes && name.endsWith('.md') && (event === 'add' || event === 'change')) {

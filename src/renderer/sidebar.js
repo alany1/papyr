@@ -17,13 +17,43 @@ const Sidebar = (() => {
   let rendered = []; // papers in current display order (Enter in the search box opens the first)
 
   // Fold-state key for the virtual Starred group; contains '/' so it can
-  // never collide with a real collection (directory) name.
+  // never collide with a folder's name.
   const STARRED = 'starred/';
 
-  function makeDropTarget(el, collection) {
+  // What is being dragged out of this list, { folder } or { paper }: a dragover
+  // may read only the types of the data it carries. null for an import.
+  let dragged = null;
+  function makeDraggable(li, item, type, data, effect) {
+    li.draggable = true;
+    li.addEventListener('dragstart', (e) => {
+      dragged = item;
+      e.dataTransfer.setData(type, data);
+      e.dataTransfer.effectAllowed = effect;
+      if (item.folder) handlers.onFolderDrag(item.folder);
+    });
+    li.addEventListener('dragend', endDrag);
+  }
+  function endDrag() {
+    dragged = null;
+    handlers.onFolderDrag(null);
+  }
+  // No pointer moves during a drag, so one that does means the drag ended
+  // unseen: the list was rebuilt under it and the row dragged is gone.
+  window.addEventListener('pointermove', () => { if (dragged) endDrag(); });
+
+  // A group's header, or a paper's row in that group (paper given). A row takes
+  // a folder as a tag. Both take imports, and papers dragged to that group;
+  // Papers takes none, as a drag never removes a folder.
+  function makeDropTarget(el, collection, paper = null) {
+    const takes = () => {
+      if (!dragged) return true;
+      if (dragged.folder) return !!paper && !paper.folders.includes(dragged.folder);
+      return collection !== '' && !dragged.paper.folders.includes(collection);
+    };
     el.addEventListener('dragover', (e) => {
+      if (!takes()) return;
       e.preventDefault();
-      e.dataTransfer.dropEffect = 'move';
+      e.dataTransfer.dropEffect = dragged?.folder ? 'link' : 'move';
       el.classList.add('drop-target');
     });
     el.addEventListener('dragleave', () => el.classList.remove('drop-target'));
@@ -31,11 +61,12 @@ const Sidebar = (() => {
       e.preventDefault();
       e.stopPropagation(); // window-level drop handler must not double-handle
       el.classList.remove('drop-target');
-      handlers.onDrop(e.dataTransfer, collection);
+      if (dragged?.folder) handlers.onTag(paper, dragged.folder);
+      else handlers.onDrop(e.dataTransfer, collection);
     });
   }
 
-  // Dropping a paper on the Starred header stars it (papers don't move).
+  // Dropping a paper on the Starred header stars it (its folders stay).
   function makeStarDropTarget(el) {
     el.addEventListener('dragover', (e) => {
       e.preventDefault();
@@ -53,26 +84,25 @@ const Sidebar = (() => {
     });
   }
 
-  // Every whitespace-separated term must occur in "<collection> <name>".
+  // Every whitespace-separated term must occur in "<folders> <name>".
   function matches(paper) {
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
     if (terms.length === 0) return true;
-    const hay = `${paper.collection} ${paper.base}`.toLowerCase();
+    const hay = `${paper.folders.join(' ')} ${paper.base}`.toLowerCase();
     return terms.every((t) => hay.includes(t));
   }
 
   // A row: file icon, a title clamped to two lines, then star and delete.
-  // Only the row in the paper's own group is filled when selected; its alias
-  // under Starred is marked instead, unless the own row is folded or filtered away.
-  function paperItem(paper, { alias = false, ownRowShown = true } = {}) {
+  // The open paper has a row in each of its groups: one is filled, the others
+  // are only marked.
+  function paperItem(paper, group, filled) {
     rendered.push(paper);
     const li = document.createElement('li');
     li.className = 'paper';
     li.title = paper.relPath;
-    li.draggable = true;
     li.tabIndex = 0;
     if (paper.relPath === selectedRelPath) {
-      li.classList.add(alias && ownRowShown ? 'current-alias' : 'selected');
+      li.classList.add(filled ? 'selected' : 'current-alias');
       li.setAttribute('aria-current', 'true');
     }
     li.appendChild(Icons.el('file'));
@@ -87,10 +117,7 @@ const Sidebar = (() => {
         handlers.onSelect(paper);
       }
     });
-    li.addEventListener('dragstart', (e) => {
-      e.dataTransfer.setData('text/plain', paper.relPath);
-      e.dataTransfer.effectAllowed = 'move';
-    });
+    makeDraggable(li, { paper }, 'text/plain', paper.relPath, 'move');
     li.addEventListener('dblclick', (e) => {
       e.stopPropagation();
       startRenameInput(li, paper.base, (name) => handlers.onRenamePaper(paper, name));
@@ -121,7 +148,7 @@ const Sidebar = (() => {
     del.addEventListener('dblclick', (e) => e.stopPropagation());
     actions.append(star, del);
     li.appendChild(actions);
-    makeDropTarget(li, paper.collection); // dropping on a paper files it into that paper's group
+    makeDropTarget(li, group === STARRED ? '' : group, paper);
     return li;
   }
 
@@ -183,6 +210,19 @@ const Sidebar = (() => {
     // this one, and the browser's own dblclick (sent to this detached header)
     // is not used.
     const renamable = collection !== '' && collection !== STARRED;
+    if (renamable) {
+      makeDraggable(li, { folder: collection }, 'application/x-papyr-folder', collection, 'link');
+      const remove = document.createElement('button');
+      remove.className = 'folder-remove icon-btn';
+      remove.title = 'Remove this folder; its papers stay';
+      remove.setAttribute('aria-label', `Remove the folder ${collection}; its papers stay`);
+      remove.append(Icons.el('trash'));
+      remove.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handlers.onRemoveCollection(collection);
+      });
+      li.append(remove);
+    }
     li.dataset.collection = collection;
     li.addEventListener('click', (e) => {
       handlers.onToggleCollapse(collection);
@@ -203,35 +243,36 @@ const Sidebar = (() => {
     const filtering = query.trim().length > 0;
     const shown = filtering ? papers.filter(matches) : papers;
     const isOpen = (key) => filtering || !collapsed.has(key);
-    // Virtual Starred group on top: starred papers from every collection,
+    // Virtual Starred group on top: starred papers from every folder,
     // shown only while something is starred. Items are the same papers, so
     // selection/star/delete behave identically in either place.
     const starred = shown.filter((p) => p.starred);
-    const rootPapers = shown.filter((p) => p.collection === '');
+    const loose = shown.filter((p) => p.folders.length === 0);
     const grouped = collections.length > 0 || starred.length > 0;
-    // Is a paper's own row (outside Starred) on screen right now?
-    const ownRowShown = (p) => (p.collection === '' && !grouped) || isOpen(p.collection);
+    // The open paper's filled row: in the first of its groups that is open,
+    // the one under Starred only when no other is.
+    const open = shown.find((p) => p.relPath === selectedRelPath);
+    const ownGroups = !open ? [] : open.folders.length === 0 ? [''] : collections.filter((c) => open.folders.includes(c));
+    const filledGroup = ownGroups.find((g) => !grouped || isOpen(g)) ?? STARRED;
+    const addRows = (group, rows) => {
+      for (const paper of rows) listEl.appendChild(paperItem(paper, group, group === filledGroup));
+    };
     if (starred.length > 0) {
       const header = groupHeader('Starred', STARRED, starred.length);
       header.classList.add('starred-header');
       listEl.appendChild(header);
-      if (isOpen(STARRED)) {
-        for (const paper of starred) listEl.appendChild(paperItem(paper, { alias: true, ownRowShown: ownRowShown(paper) }));
-      }
+      if (isOpen(STARRED)) addRows(STARRED, starred);
     }
-    if (grouped) {
-      if (!filtering || rootPapers.length > 0) {
-        listEl.appendChild(groupHeader('Papers', '', rootPapers.length));
-        if (isOpen('')) for (const paper of rootPapers) listEl.appendChild(paperItem(paper));
-      }
-    } else {
-      for (const paper of rootPapers) listEl.appendChild(paperItem(paper));
+    if (!grouped) addRows('', loose);
+    else if (!filtering || loose.length > 0) {
+      listEl.appendChild(groupHeader('Papers', '', loose.length));
+      if (isOpen('')) addRows('', loose);
     }
     for (const collection of collections) {
-      const inGroup = shown.filter((p) => p.collection === collection);
+      const inGroup = shown.filter((p) => p.folders.includes(collection));
       if (filtering && inGroup.length === 0) continue;
       listEl.appendChild(groupHeader(collection, collection, inGroup.length));
-      if (isOpen(collection)) for (const paper of inGroup) listEl.appendChild(paperItem(paper));
+      if (isOpen(collection)) addRows(collection, inGroup);
     }
     if (filtering && shown.length === 0) {
       const li = document.createElement('li');
@@ -265,6 +306,7 @@ const Sidebar = (() => {
     papers = next.papers;
     collections = next.collections;
     render();
+    if (next.foldersError) flashFooter(next.foldersError);
   }
 
   function setSelected(relPath) {
@@ -339,8 +381,9 @@ const Sidebar = (() => {
   }
 
   const count = () => papers.length;
+  const find = (relPath) => papers.find((p) => p.relPath === relPath);
 
   return {
-    init, setData, setSelected, setLibraryPath, setCollapsed, groupKeys, focusSearch, refresh: () => render(), flashFooter, count,
+    init, setData, setSelected, setLibraryPath, setCollapsed, groupKeys, focusSearch, refresh: () => render(), flashFooter, count, find,
   };
 })();

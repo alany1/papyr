@@ -51,12 +51,12 @@
         <p id="sidebar-empty-hint">Drop a PDF or an arXiv link into this window, or add files to <code id="papers-dir-hint"></code></p>
       </div>
       <div id="new-collection-row">
-        <input id="new-collection-input" class="field" placeholder="Collection name" aria-label="New collection name" hidden>
+        <input id="new-collection-input" class="field" placeholder="Folder name" aria-label="New folder name" hidden>
       </div>
       <footer id="sidebar-footer">
         <span id="footer-path" title=""></span>
         <button id="change-library" class="icon-btn" title="Change library folder…" aria-label="Change library folder"><i data-icon="folder"></i></button>
-        <button id="new-collection" class="text-btn accent"><i data-icon="plus"></i><span>Collection</span></button>
+        <button id="new-collection" class="text-btn accent"><i data-icon="plus"></i><span>Folder</span></button>
         <span id="new-entry-row" hidden>
           <button id="new-today" class="text-btn accent" title="Open today's journal entry (created if missing)"><i data-icon="plus"></i><span>Today</span></button>
         </span>
@@ -68,6 +68,8 @@
     <div id="columns">
       <section id="pdf-pane" class="pane" data-pane="pdf" aria-label="Paper">
         <div class="pane-grip" title="Drag to move the paper" aria-label="Move the paper"><i data-icon="grip"></i></div>
+        <div id="paper-folders" role="group" aria-label="Folders of this paper" hidden></div>
+        <div id="folder-drop" hidden><p></p></div>
         <div class="pane-body">
           <iframe id="pdf-frame" title="Paper"></iframe>
           <div id="pdf-empty">

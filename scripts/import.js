@@ -2,10 +2,11 @@
 // Headless import into the Papyr library, using the app's own importer (arXiv title
 // lookup, download, duplicate detection). No Electron needed.
 //
-//   npm run import -- <arxiv-or-pdf-url | /path/to.pdf> [collection]
+//   npm run import -- <arxiv-or-pdf-url | /path/to.pdf> [folder]
 //
-// Prints the imported paper's path relative to papers/, or the existing one if it was a
-// duplicate. The library path is read from the app's config, or PAPYR_LIBRARY if set.
+// A folder is a tag on the paper, created if missing. Prints the paper's path, or the
+// existing one (now tagged too) if it was a duplicate. The library path is read from the
+// app's config, or PAPYR_LIBRARY if set.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -27,17 +28,16 @@ function libraryPath() {
 }
 
 async function main() {
-  const [target, collection = ''] = process.argv.slice(2);
+  const [target, folder = ''] = process.argv.slice(2);
   if (!target) {
-    console.error('usage: npm run import -- <url|pdf-path> [collection]');
+    console.error('usage: npm run import -- <url|pdf-path> [folder]');
     process.exit(2);
   }
   const lib = libraryPath();
-  if (collection) fs.mkdirSync(path.join(lib, 'papers', collection), { recursive: true });
   const onDuplicate = async () => 'open'; // reuse the existing paper rather than adding a copy
   const result = /^https?:\/\//i.test(target)
-    ? await importUrl(lib, target, collection, onDuplicate)
-    : await importFiles(lib, [path.resolve(target)], collection, onDuplicate);
+    ? await importUrl(lib, target, folder, onDuplicate)
+    : await importFiles(lib, [path.resolve(target)], folder, onDuplicate);
   for (const p of result.imported) console.log(`imported  papers/${p}`);
   for (const p of result.opened) console.log(`exists    papers/${p}`);
   for (const e of result.errors || []) console.error(`error     ${e.file || ''} ${e.error || e}`);

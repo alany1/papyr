@@ -31,9 +31,8 @@ function isPdf(entry) {
   return entry.isFile() && entry.name.toLowerCase().endsWith('.pdf') && !entry.name.startsWith('.');
 }
 
-// Stars are keyed by base name (like notes), so a star survives moves between
-// collections. The file lives in the library so stars travel with it and the
-// assistant can read (or edit) them.
+// Stars are keyed by base name (like notes and folders). The file lives in the
+// library so stars travel with it and the assistant can read (or edit) them.
 function starsPath(lib) {
   return path.join(lib, '.papyr', 'stars.json');
 }
@@ -59,48 +58,178 @@ async function setStarred(lib, base, starred) {
   await saveStars(lib, stars);
 }
 
-// Collections are one-level subdirectories of papers/. Returns every paper with its
-// collection ('' = library root) plus all collection names, including empty ones.
-async function listPapers(lib) {
-  let entries;
-  try {
-    entries = await fs.readdir(papersDir(lib), { withFileTypes: true });
-  } catch {
-    return { papers: [], collections: [] };
-  }
-  const toPaper = (entry, collection) => ({
-    base: entry.name.slice(0, -4),
-    fileName: entry.name,
-    collection,
-    relPath: collection ? `${collection}/${entry.name}` : entry.name,
-  });
-  const papers = entries.filter(isPdf).map((e) => toPaper(e, ''));
-  const collections = entries
-    .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
-    .map((e) => e.name)
-    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
-  for (const collection of collections) {
-    let sub;
-    try {
-      sub = await fs.readdir(path.join(papersDir(lib), collection), { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    papers.push(...sub.filter(isPdf).map((e) => toPaper(e, collection)));
-  }
-  const stars = await loadStars(lib);
-  for (const paper of papers) paper.starred = stars.has(paper.base);
-  return { papers: papers.sort(byBase), collections };
+// PDFs live flat in papers/. Folders are tags: .papyr/folders.json holds
+// { folders: [names], papers: { "<base>": [names] } } and is the only record of
+// them, so a file that cannot be read is reported and never written over.
+function foldersPath(lib) {
+  return path.join(lib, '.papyr', 'folders.json');
 }
 
-// Resolves a renderer-supplied paper path (fileName or collection/fileName),
-// guaranteed to stay inside papers/.
+// Names differing only in case (or in how an accent is encoded) are one folder,
+// as they were when folders were directories on a Mac disk.
+const fold = (name) => name.normalize('NFC').toLowerCase();
+
+const isNameList = (v) => Array.isArray(v) && v.every((n) => typeof n === 'string');
+const isRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+// The parsed list, every name in its first spelling; exists: false before the
+// first run writes it.
+async function loadFolders(lib) {
+  let data = {};
+  let exists = true;
+  try {
+    data = JSON.parse(await fs.readFile(foldersPath(lib), 'utf8'));
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw new Error(`Cannot read .papyr/folders.json, so folders are off until it is fixed: ${err.message}`);
+    exists = false;
+  }
+  const { folders = [], papers = {} } = isRecord(data) ? data : { papers: null };
+  if (!isNameList(folders) || !isRecord(papers) || !Object.values(papers).every(isNameList)) {
+    throw new Error('Folders are off until .papyr/folders.json is fixed: it needs a "folders" list of names and a "papers" object of name lists');
+  }
+  const spelling = new Map();
+  for (const name of [...folders, ...Object.values(papers).flat()]) {
+    if (name && !spelling.has(fold(name))) spelling.set(fold(name), name);
+  }
+  const canonical = (list) => [...new Set(list.filter(Boolean).map((n) => spelling.get(fold(n))))];
+  const tags = Object.create(null); // no prototype: a paper may be named "constructor"
+  for (const [base, list] of Object.entries(papers)) tags[base] = canonical(list);
+  const byName = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' });
+  return { folders: [...spelling.values()].sort(byName), papers: tags, exists };
+}
+
+// One change to the list at a time, so two never start from the same copy.
+let lastChange = Promise.resolve();
+function serially(fn) {
+  const run = lastChange.then(fn);
+  lastChange = run.catch(() => {});
+  return run;
+}
+
+async function changeFolders(lib, change) {
+  const { folders, papers } = await loadFolders(lib);
+  const data = { folders, papers };
+  change(data);
+  for (const base of Object.keys(papers)) if (papers[base].length === 0) delete papers[base];
+  await writeAtomic(foldersPath(lib), JSON.stringify(data, null, 2) + '\n');
+}
+
+const editFolders = (lib, change) => serially(() => changeFolders(lib, change));
+
+const findFolder = (data, name) => data.folders.find((f) => fold(f) === fold(name));
+
+function addFolder(data, name) {
+  if (!findFolder(data, name)) data.folders.push(name);
+  return findFolder(data, name);
+}
+
+function addTag(data, base, name) {
+  data.papers[base] = [...new Set([...(data.papers[base] || []), addFolder(data, name)])];
+}
+
+async function tagPaper(lib, base, folder) {
+  assertBase(base);
+  assertBase(folder);
+  await editFolders(lib, (data) => addTag(data, base, folder));
+}
+
+async function untagPaper(lib, base, folder) {
+  await editFolders(lib, (data) => {
+    data.papers[base] = (data.papers[base] || []).filter((f) => fold(f) !== fold(folder));
+  });
+}
+
+async function dropPaperTags(lib, base) {
+  if ((await loadFolders(lib)).papers[base]) await editFolders(lib, (data) => { delete data.papers[base]; });
+}
+
+// How long a subfolder is left alone after its last change. Removing it at once
+// could pull it from under an assistant that is still moving PDFs in: its next
+// `mv Foo.pdf papers/RL` would then rename the PDF to "RL".
+const SUBFOLDER_QUIET_MS = 60 * 1000;
+
+// Any PDF in a subfolder of papers/ (a library from when folders were
+// directories, or a file put there since) gets that folder as a tag and moves
+// up. Tags are written before any file moves, so a stop midway is safe to run
+// again; the first run also keeps where every PDF was.
+async function gatherSubfolders(lib) {
+  const root = papersDir(lib);
+  const entries = await fs.readdir(root, { withFileTypes: true });
+  const { exists } = await loadFolders(lib);
+  const names = [];
+  const moves = [];
+  const emptied = [];
+  const taken = new Set(entries.map((e) => fold(e.name)));
+  for (const { name: dir } of entries.filter((e) => e.isDirectory() && !e.name.startsWith('.'))) {
+    const abs = path.join(root, dir);
+    const quiet = !exists || Date.now() - (await fs.stat(abs)).mtimeMs > SUBFOLDER_QUIET_MS;
+    const inside = (await fs.readdir(abs, { withFileTypes: true })).filter((e) => e.name !== '.DS_Store');
+    const pdfs = inside.filter(isPdf);
+    const onlyPdfs = pdfs.length === inside.length;
+    if (!exists || pdfs.length > 0 || (onlyPdfs && quiet)) names.push(dir);
+    if (onlyPdfs && quiet) emptied.push(abs);
+    for (const { name } of pdfs) {
+      let to = name;
+      for (let i = 2; taken.has(fold(to)); i++) to = `${name.slice(0, -4)} (${i}).pdf`;
+      taken.add(fold(to));
+      moves.push({ dir, name, to });
+    }
+  }
+  if (exists && names.length === 0) return;
+  if (!exists && moves.length > 0) {
+    const before = JSON.stringify(moves.map((m) => `papers/${m.dir}/${m.name}`), null, 2) + '\n';
+    await fs.writeFile(path.join(lib, '.papyr', 'folders-before.json'), before, { flag: 'wx' })
+      .catch((err) => { if (err.code !== 'EEXIST') throw err; }); // an earlier first run's copy is the true one
+  }
+  await changeFolders(lib, (data) => {
+    for (const name of names) addFolder(data, name);
+    for (const m of moves) addTag(data, m.to.slice(0, -4), m.dir);
+  });
+  const failed = [];
+  for (const m of moves) {
+    try {
+      await assertAbsent(path.join(root, m.to), 'its name was just taken');
+      await fs.rename(path.join(root, m.dir, m.name), path.join(root, m.to));
+    } catch (err) {
+      failed.push(`${m.dir}/${m.name} (${err.message})`);
+    }
+  }
+  for (const abs of emptied) await removeIfEmpty(abs);
+  if (failed.length > 0) throw new Error(`Could not move out of its subfolder: ${failed.join('; ')}`);
+}
+
+// Only ever removes a directory holding nothing but Finder's own .DS_Store.
+async function removeIfEmpty(dir) {
+  const left = await fs.readdir(dir).catch(() => null);
+  if (!left || left.some((n) => n !== '.DS_Store')) return;
+  await fs.rm(path.join(dir, '.DS_Store'), { force: true });
+  await fs.rmdir(dir).catch((err) => { if (err.code !== 'ENOTEMPTY' && err.code !== 'ENOENT') throw err; });
+}
+
+// Every paper with its folders, plus all folder names, including empty ones.
+// Gathers stray subfolders first, so no caller sees a library half in the old
+// layout. A folder problem is returned as foldersError beside the papers.
+async function listPapers(lib) {
+  let foldersError = null;
+  const report = (err) => { foldersError = foldersError || err.message; };
+  if (!(await fs.access(papersDir(lib)).then(() => true, () => false))) return { papers: [], collections: [] };
+  await serially(() => gatherSubfolders(lib)).catch(report);
+  const { folders, papers: tags } = await loadFolders(lib).catch((err) => {
+    report(err);
+    return { folders: [], papers: {} };
+  });
+  const stars = await loadStars(lib);
+  const papers = (await fs.readdir(papersDir(lib), { withFileTypes: true })).filter(isPdf).map((entry) => {
+    const base = entry.name.slice(0, -4);
+    return { base, fileName: entry.name, relPath: entry.name, folders: tags[base] || [], starred: stars.has(base) };
+  });
+  return { papers: papers.sort(byBase), collections: folders, ...(foldersError && { foldersError }) };
+}
+
+// Resolves a renderer-supplied paper file name, guaranteed to stay inside papers/.
 function paperPath(lib, relPath) {
-  if (typeof relPath !== 'string' || relPath.includes('\0')) throw new Error('Invalid paper path');
-  const segments = relPath.split('/');
-  if (segments.length > 2) throw new Error('Invalid paper path');
-  segments.forEach(assertBase);
-  return path.join(papersDir(lib), ...segments);
+  assertBase(relPath);
+  return path.join(papersDir(lib), relPath);
 }
 
 async function assertAbsent(p, message) {
@@ -117,7 +246,6 @@ async function assertAbsent(p, message) {
 async function renamePaper(lib, relPath, newBase) {
   assertBase(newBase);
   const from = paperPath(lib, relPath);
-  const collection = relPath.includes('/') ? relPath.split('/')[0] : '';
   const oldBase = path.basename(from, '.pdf');
   const newFileName = `${newBase}.pdf`;
   if (newBase === oldBase) return { relPath, base: oldBase, fileName: newFileName, noteContent: null };
@@ -132,6 +260,7 @@ async function renamePaper(lib, relPath, newBase) {
     if (err.code !== 'ENOENT') throw err;
   }
   if (noteContent !== null) await assertAbsent(newNote, `note "${newBase}.md" already exists`);
+  await loadFolders(lib); // an unreadable list stops the rename here, before anything moves
   await fs.rename(from, to);
   if (noteContent !== null) await fs.rename(oldNote, newNote);
   const stars = await loadStars(lib);
@@ -139,48 +268,50 @@ async function renamePaper(lib, relPath, newBase) {
     stars.add(newBase);
     await saveStars(lib, stars);
   }
+  await editFolders(lib, (data) => {
+    data.papers[newBase] = data.papers[oldBase] || [];
+    delete data.papers[oldBase];
+  });
   return {
-    relPath: collection ? `${collection}/${newFileName}` : newFileName,
+    relPath: newFileName,
     base: newBase,
     fileName: newFileName,
     noteContent,
   };
 }
 
-async function movePaper(lib, relPath, targetCollection) {
-  if (targetCollection !== '') assertBase(targetCollection);
-  const from = paperPath(lib, relPath);
-  const fileName = path.basename(from);
-  const toRel = targetCollection ? `${targetCollection}/${fileName}` : fileName;
-  const to = paperPath(lib, toRel);
-  if (from === to) return { relPath: toRel };
-  try {
-    await fs.access(to);
-    throw new Error(`"${fileName}" already exists in ${targetCollection || 'the library root'}`);
-  } catch (err) {
-    if (err.code !== 'ENOENT') throw err;
-  }
-  await fs.rename(from, to);
-  return { relPath: toRel };
-}
-
 async function createCollection(lib, name) {
   assertBase(name);
-  await fs.mkdir(path.join(papersDir(lib), name), { recursive: true });
+  await editFolders(lib, (data) => {
+    const same = findFolder(data, name);
+    if (same) throw new Error(`"${same}" already exists`);
+    addFolder(data, name);
+  });
 }
 
 async function renameCollection(lib, oldName, newName) {
-  assertBase(oldName);
   assertBase(newName);
-  const from = path.join(papersDir(lib), oldName);
-  const to = path.join(papersDir(lib), newName);
-  try {
-    await fs.access(to);
-    throw new Error(`"${newName}" already exists`);
-  } catch (err) {
-    if (err.code !== 'ENOENT') throw err;
-  }
-  await fs.rename(from, to);
+  await editFolders(lib, (data) => {
+    const from = findFolder(data, oldName);
+    const same = findFolder(data, newName);
+    if (!from) throw new Error(`No folder named "${oldName}"`);
+    if (same && same !== from) throw new Error(`"${same}" already exists`);
+    const swap = (list) => list.map((f) => (f === from ? newName : f));
+    data.folders = swap(data.folders);
+    for (const base of Object.keys(data.papers)) data.papers[base] = swap(data.papers[base]);
+  });
+}
+
+// The papers stay; an empty subfolder of that name goes too, or the next
+// listing would bring the folder back.
+async function removeCollection(lib, name) {
+  assertBase(name);
+  await editFolders(lib, (data) => {
+    const others = (list) => list.filter((f) => fold(f) !== fold(name));
+    data.folders = others(data.folders);
+    for (const base of Object.keys(data.papers)) data.papers[base] = others(data.papers[base]);
+  });
+  await removeIfEmpty(path.join(papersDir(lib), name));
 }
 
 function notePath(lib, base) {
@@ -324,10 +455,15 @@ async function writeAtomic(p, content) {
 module.exports = {
   assertBase,
   listPapers,
-  movePaper,
   renamePaper,
   createCollection,
   renameCollection,
+  removeCollection,
+  tagPaper,
+  untagPaper,
+  dropPaperTags,
+  loadFolders,
+  foldersPath,
   paperPath,
   loadNote,
   saveNote,

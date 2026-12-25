@@ -7,7 +7,7 @@
   const sidebarToggle = document.getElementById('sidebar-toggle');
   const quoteBtn = document.getElementById('quote-btn');
   const noteEditor = document.getElementById('note-editor');
-  let selected = null; // { base, fileName, collection, relPath }
+  let selected = null; // { base, fileName, relPath, folders, starred }
 
   // ---- Shared by both windows: title, drawer, theme, quote ----------------
 
@@ -311,7 +311,7 @@
     findInput.value = '';
     pdfFrame.src = window.papyr.pdfUrl(paper.relPath);
     pdfFrame.classList.add('visible');
-    setTitle(paper.collection || 'Papers', paper.base);
+    showFolders();
     updatePageControls();
   }
 
@@ -364,7 +364,7 @@
     findInput.value = '';
     pdfFrame.removeAttribute('src');
     pdfFrame.classList.remove('visible');
-    setTitle('', '');
+    showFolders();
     updatePageControls();
     Sidebar.setSelected(null);
     window.papyr.paperSelected(null);
@@ -372,29 +372,89 @@
     updatePdfEmpty();
   }
 
-  function handlePapersChanged({ papers, collections }) {
-    Sidebar.setData({ papers, collections });
+  let foldersError = null;
+  function handlePapersChanged(listing) {
+    foldersError = listing.foldersError || null;
+    Sidebar.setData(listing);
     updatePdfEmpty();
     if (!selected) return;
-    if (papers.some((p) => p.relPath === selected.relPath)) return;
-    // Selected paper's path changed (moved between collections) or it was deleted.
-    const moved = papers.find((p) => p.fileName === selected.fileName);
-    if (moved) {
-      selected = moved;
-      showPdf(moved);
-      Sidebar.setSelected(moved.relPath);
-      window.papyr.paperSelected(moved);
-      window.papyr.setUi({ lastPaper: moved.relPath });
-    } else {
-      clearSelection();
+    const current = listing.papers.find((p) => p.relPath === selected.relPath);
+    if (!current) {
+      clearSelection(); // deleted, or renamed outside the app
+      return;
     }
+    // Its folders may have changed; the page on screen is left alone.
+    selected = current;
+    showFolders();
   }
 
-  async function movePaper(relPath, targetCollection) {
-    const result = await window.papyr.movePaper(relPath, targetCollection);
-    if (!result.ok) Sidebar.flashFooter(result.error);
-    // success is reflected via the library watcher → handlePapersChanged
+  // ---- The open paper's folders: chips on top of it, and the title bar ----
+  const foldersEl = document.getElementById('paper-folders');
+  function showFolders() {
+    setTitle(selected ? selected.folders.join(', ') || 'Papers' : '', selected ? selected.base : '');
+    // The row is rebuilt on every change: a × pressed from the keyboard hands
+    // its focus to the chip that takes its place.
+    const focused = [...foldersEl.querySelectorAll('button')].indexOf(document.activeElement);
+    foldersEl.textContent = '';
+    foldersEl.hidden = !selected;
+    if (!selected) return;
+    for (const folder of selected.folders) {
+      const chip = document.createElement('span');
+      chip.className = 'folder-chip';
+      const name = document.createElement('span');
+      name.textContent = folder;
+      name.title = folder;
+      const remove = document.createElement('button');
+      remove.append(Icons.el('close'));
+      remove.title = `Take this paper out of ${folder}`;
+      remove.setAttribute('aria-label', remove.title);
+      remove.addEventListener('click', () => changeTag('untagPaper', selected, folder));
+      chip.append(name, remove);
+      foldersEl.append(chip);
+    }
+    if (foldersError) foldersEl.append(foldersError);
+    else if (selected.folders.length === 0) foldersEl.append('In no folder. Drag one here from the Library.');
+    const buttons = foldersEl.querySelectorAll('button');
+    if (focused >= 0) buttons[Math.min(focused, buttons.length - 1)]?.focus();
   }
+
+  async function changeTag(change, paper, folder) {
+    const result = await window.papyr[change](paper.base, folder);
+    if (!result.ok) Sidebar.flashFooter(result.error);
+    else handlePapersChanged(await window.papyr.listPapers());
+  }
+
+  // The PDF's own frame swallows drags, so a cover over the whole panel takes
+  // a folder dragged from the Library.
+  const folderDrop = document.getElementById('folder-drop');
+  let draggedFolder = null;
+  // The open paper can vanish mid-drag; the cover then takes nothing.
+  const alreadyIn = () => !selected || selected.folders.includes(draggedFolder);
+  function onFolderDrag(folder) {
+    draggedFolder = folder;
+    folderDrop.classList.remove('over');
+    if (!folder) folderDrop.hidden = true;
+    // Chromium ends a drag whose dragstart changes the page, hence the wait.
+    else setTimeout(() => {
+      if (!draggedFolder || !selected) return;
+      folderDrop.firstElementChild.textContent = `${alreadyIn() ? 'Already in' : 'Add to'} ${draggedFolder}`;
+      folderDrop.classList.toggle('has', alreadyIn());
+      folderDrop.hidden = false;
+    });
+  }
+  folderDrop.addEventListener('dragover', (e) => {
+    if (alreadyIn()) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'link';
+    folderDrop.classList.add('over');
+  });
+  folderDrop.addEventListener('dragleave', () => folderDrop.classList.remove('over'));
+  folderDrop.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const folder = draggedFolder;
+    onFolderDrag(null);
+    changeTag('tagPaper', selected, folder);
+  });
 
   async function createCollection(name) {
     const result = await window.papyr.createCollection(name);
@@ -410,8 +470,8 @@
     window.papyr.setUi({ collapsedCollections: ui.collapsedCollections });
   }
 
-  // One drop handler for both internal paper moves (relPath in text/plain) and
-  // external imports (Finder files, browser links).
+  // One drop handler for both papers dragged to a folder (relPath in text/plain)
+  // and external imports (Finder files, browser links).
   function handleDrop(dt, collection) {
     if (dt.files && dt.files.length > 0) {
       importDroppedFiles([...dt.files], collection);
@@ -422,7 +482,7 @@
       .trim();
     if (!text) return;
     if (/^https?:\/\//i.test(text)) importDroppedUrl(text, collection);
-    else movePaper(text, collection);
+    else if (collection && Sidebar.find(text)) changeTag('tagPaper', Sidebar.find(text), collection);
   }
 
   async function importDroppedFiles(files, collection) {
@@ -457,10 +517,9 @@
     else if (imported.length > 0) Sidebar.flashFooter(`Imported ${imported.length} paper${imported.length > 1 ? 's' : ''}`);
     else if (opened.length > 0) Sidebar.flashFooter('Already in the library — opened the existing paper');
     else if (result.cancelled) Sidebar.flashFooter('Import cancelled');
-    const { papers, collections } = await window.papyr.listPapers();
-    Sidebar.setData({ papers, collections });
-    updatePdfEmpty();
-    const first = papers.find((p) => p.relPath === (imported[0] || opened[0]));
+    const listing = await window.papyr.listPapers();
+    handlePapersChanged(listing); // an existing paper opened may be the one on screen, now tagged
+    const first = listing.papers.find((p) => p.relPath === (imported[0] || opened[0]));
     if (first) await selectPaper(first);
   }
 
@@ -497,6 +556,13 @@
     // the library watcher delivers the renamed listing
   }
 
+  // The main process asks first, saying how many papers stay.
+  async function removeCollection(name) {
+    const result = await window.papyr.removeCollection(name);
+    if (!result.ok) Sidebar.flashFooter(result.error);
+    else if (!result.cancelled) handlePapersChanged(await window.papyr.listPapers());
+  }
+
   async function toggleStar(paper) {
     const result = await window.papyr.setStarred(paper.base, !paper.starred);
     if (!result.ok) {
@@ -531,8 +597,7 @@
     if (!result) return;
     Sidebar.setLibraryPath(result.libraryPath);
     clearSelection();
-    Sidebar.setData(await window.papyr.listPapers());
-    updatePdfEmpty();
+    handlePapersChanged(await window.papyr.listPapers());
     TermPane.setFolder(result.libraryPath);
     await TermPane.restart();
   }
@@ -743,8 +808,10 @@
   Sidebar.init({
     onSelect: selectPaper,
     onChangeLibrary: changeLibrary,
-    onMove: movePaper,
     onDrop: handleDrop,
+    onFolderDrag,
+    onTag: (paper, folder) => changeTag('tagPaper', paper, folder),
+    onRemoveCollection: (name) => removeCollection(name).catch(console.error),
     onCreateCollection: createCollection,
     onToggleCollapse: toggleCollapse,
     onRenameCollection: renameCollection,
@@ -761,7 +828,7 @@
   window.addEventListener('dragenter', (e) => {
     if (!isExternalDrag(e.dataTransfer)) return;
     dragDepth++;
-    // The Library, docked or open as a drawer, keeps its collection drop targets.
+    // The Library, docked or open as a drawer, keeps its folder drop targets.
     const sidebarEdge = drawerOpen ? document.getElementById('sidebar').getBoundingClientRect().right : 0;
     dropHint.style.setProperty('--drop-hint-left', `${sidebarEdge}px`);
     dropHint.hidden = false;
@@ -785,7 +852,7 @@
   window.addEventListener('drop', (e) => {
     if (!isExternalDrag(e.dataTransfer)) return;
     e.preventDefault();
-    handleDrop(e.dataTransfer, ''); // drops outside a sidebar group import to the root
+    handleDrop(e.dataTransfer, ''); // drops outside a sidebar group import into no folder
   });
 
   // Paper list is hidden by default; the Library button or ⇧⇥ brings it back.
@@ -891,11 +958,12 @@
 
   Sidebar.setLibraryPath(libraryPath);
 
-  const { papers, collections } = await window.papyr.listPapers();
-  Sidebar.setData({ papers, collections });
-  updatePdfEmpty();
+  const listing = await window.papyr.listPapers();
+  handlePapersChanged(listing);
 
-  const lastPaper = papers.find((p) => p.relPath === ui.lastPaper);
+  // Earlier versions saved it with its subfolder in front.
+  const lastName = (ui.lastPaper || '').split('/').pop();
+  const lastPaper = listing.papers.find((p) => p.relPath === lastName);
   if (lastPaper) await selectPaper(lastPaper);
 
   await TermPane.init({
